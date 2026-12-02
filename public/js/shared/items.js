@@ -16,16 +16,19 @@ const line = (direction) => (name) => ({ id: null, direction, name });
  * 내용에 '재산조성비'라고 적은 수입만 재산조성비 (guessItem 이 그렇게 짐작한다. 직접 고른 줄은 그대로).
  */
 export const DEVELOPMENT_FUND_ITEMS = [
-  ...['본당발전기금', '재산조성비', '수입이자', '기타'].map(line('IN')),
-  ...['관리 운영비', '재산세', '기타'].map(line('OUT')),
+  ...['재산조성비', '수입이자', '본당발전기금'].map(line('IN')),
+  ...['관리비', '기타'].map(line('OUT')),
 ];
 
-/** 교구 특별회계 결산서 양식의 통장별 줄 (통장 이름에 match 글자가 들어 있으면) */
+/**
+ * 교구 특별회계 결산서의 통장별 줄 (통장 이름에 match 글자가 들어 있으면).
+ * 실제로 교구에 낸 2026년 6월말 결산서(사용자 사진)와 같은 줄 · 순서.
+ */
 const DIOCESE_PRESETS = [
-  { match: '발전기금', items: DEVELOPMENT_FUND_ITEMS },
-  { match: '2차헌금', in: '2차 헌금', out: '교구 납부' },
-  { match: '성소', in: '후원회비', out: '교구 납부' },
-  { match: '퇴직', in: '적립금', out: '퇴직금' },
+  { match: '발전', items: DEVELOPMENT_FUND_ITEMS },
+  { match: '2차헌금', in: ['2차헌금', '수입이자'], out: ['교구납부', '기타'] },
+  { match: '성소', in: ['회비', '수입이자', '기타'], out: ['교구 납부', '기타'] },
+  { match: '퇴직', in: ['적립금', '수입이자'], out: ['퇴직금'] },
 ];
 
 /** 내역 줄을 정하지 않은 통장의 기본 줄: 교구 양식에 있는 통장은 양식 줄, 나머지는 DEFAULT_ITEMS */
@@ -33,11 +36,13 @@ export function defaultItemsFor(account) {
   const name = String(account?.name ?? '').replace(/\s/g, '');
   const p = DIOCESE_PRESETS.find((x) => name.includes(x.match));
   if (!p) return DEFAULT_ITEMS;
-  return p.items ?? [...[p.in, '수입이자', '기타'].map(line('IN')), ...[p.out, '기타'].map(line('OUT'))];
+  return p.items ?? [...p.in.map(line('IN')), ...p.out.map(line('OUT'))];
 }
 
 /** 내용에 이 글자가 있으면 '기타' 줄 (성소 후원회비의 미사예물, 2차 헌금의 초남이성지 — 사용자 2026-12-02) */
 const ETC_WORDS = ['미사예물', '초남이', '이웃돕기']; // 이웃돕기: 불우이웃돕기는 성당 관리 운영비가 아님
+/** 지출 내용에 이 글자가 있으면 '기타' 줄: 2차헌금 중 본당발전 몫은 교구납부가 아니라 본당 특별회계로 (6월 결산서 "본당발전-특별회계") */
+const ETC_OUT_WORDS = ['본당발전'];
 
 /** 내역 줄로 쓸 수 없는 이름 (결산서에 따로 있는 줄) */
 export const RESERVED_ITEM_NAMES = ['전년도이월금', '수입계', '지출계', '잔액'];
@@ -76,7 +81,7 @@ export function guessItem(items, t) {
     const exact = list.find((i) => norm(i.name) === memo);
     if (exact) return exact;
     // 미사예물 · 초남이성지 는 줄 이름(예: '2차헌금')이 함께 적혀 있어도 기타
-    if (ETC_WORDS.some((w) => memo.includes(w))) {
+    if ([...ETC_WORDS, ...(t.direction === 'OUT' ? ETC_OUT_WORDS : [])].some((w) => memo.includes(w))) {
       const etc = list.find(isEtc);
       if (etc) return etc;
     }
