@@ -20,10 +20,24 @@ export const DEVELOPMENT_FUND_ITEMS = [
   ...['관리 운영비', '재산세', '기타'].map(line('OUT')),
 ];
 
-/** 내역 줄을 정하지 않은 통장의 기본 줄: 본당발전기금은 교구 양식 줄, 나머지는 DEFAULT_ITEMS */
+/** 교구 특별회계 결산서 양식의 통장별 줄 (통장 이름에 match 글자가 들어 있으면) */
+const DIOCESE_PRESETS = [
+  { match: '발전기금', items: DEVELOPMENT_FUND_ITEMS },
+  { match: '2차헌금', in: '2차 헌금', out: '교구 납부' },
+  { match: '성소', in: '후원회비', out: '교구 납부' },
+  { match: '퇴직', in: '적립금', out: '퇴직금' },
+];
+
+/** 내역 줄을 정하지 않은 통장의 기본 줄: 교구 양식에 있는 통장은 양식 줄, 나머지는 DEFAULT_ITEMS */
 export function defaultItemsFor(account) {
-  return String(account?.name ?? '').replace(/\s/g, '').includes('발전기금') ? DEVELOPMENT_FUND_ITEMS : DEFAULT_ITEMS;
+  const name = String(account?.name ?? '').replace(/\s/g, '');
+  const p = DIOCESE_PRESETS.find((x) => name.includes(x.match));
+  if (!p) return DEFAULT_ITEMS;
+  return p.items ?? [...[p.in, '수입이자', '기타'].map(line('IN')), ...[p.out, '기타'].map(line('OUT'))];
 }
+
+/** 내용에 이 글자가 있으면 '기타' 줄 (예: 성소 후원회비의 미사예물) */
+const ETC_WORDS = ['미사예물'];
 
 /** 내역 줄로 쓸 수 없는 이름 (결산서에 따로 있는 줄) */
 export const RESERVED_ITEM_NAMES = ['전년도이월금', '수입계', '지출계', '잔액'];
@@ -41,7 +55,7 @@ export function itemsOf(account) {
 /**
  * 내역을 고르지 않은 거래가 들어갈 줄 짐작 (거래 입력 화면의 처음 고른 값도 이것).
  *  1. 내용 글자가 줄 이름과 같거나 줄 이름을 품으면 그 줄 (긴 이름 먼저: '재산조성비'가 '재산'보다 먼저)
- *  2. 내용에 '이자'가 있으면 이자 줄
+ *  2. 내용에 '미사예물'이 있으면 기타 줄, '이자'가 있으면 이자 줄
  *  3. 아니면 이자 · 기타가 아닌 첫 줄 (없으면 첫 줄)
  * 발전기금 줄이 있는 수입(본당발전기금 통장): 수입은 모두 발전기금 줄. 내용에 다른 줄 이름(예: '재산조성비')을
  *   적었을 때만 그 줄 — 이자 · 기타도 발전기금 줄로 (사용자 요청 2026-12-02)
@@ -64,6 +78,10 @@ export function guessItem(items, t) {
     const hit = [...list].sort((a, b) => norm(b.name).length - norm(a.name).length)
       .find((i) => !isEtc(i) && memo.includes(norm(i.name)));
     if (hit) return hit;
+    if (ETC_WORDS.some((w) => memo.includes(w))) {
+      const etc = list.find(isEtc);
+      if (etc) return etc;
+    }
     if (memo.includes('이자')) {
       const interest = list.find(isInterest);
       if (interest) return interest;
