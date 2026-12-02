@@ -463,17 +463,16 @@ const usesOpening = (a, month) => a.carryIn != null && monthReport.startDate?.sl
 const memoOf = (t) => (t.memo ?? '').trim()
   || (t.kind === 'TRANSFER' && t.counterpartName ? `${t.counterpartName}${t.direction === 'IN' ? '에서' : '(으)로'} 이체` : '');
 
-/** 비고 자동 글: 내용들을 큰 금액 순으로, 60자 안에서 (넘치면 '외') */
+/**
+ * 비고 자동 글: 이 달 거래의 내용만, 큰 금액 순. 교구 양식의 비고 칸이 좁아(한글 10자 남짓)
+ * 첫 내용 하나만 적고 나머지는 "외 n건" (예: "약정 헌금 외 2건"). 줄 이름과 같은 내용은 빼고 센다.
+ */
 function autoNote(memos, itemName) {
   const norm = (x) => x.replace(/\s/g, '');
   const list = [...memos].filter(([m]) => m && norm(m) !== norm(itemName)).sort((x, y) => y[1] - x[1]).map(([m]) => m);
-  let out = '';
-  for (const [i, m] of list.entries()) {
-    const next = out ? `${out}, ${m}` : m;
-    if (next.length > (i < list.length - 1 ? 57 : 60)) return out ? `${out} 외` : `${m.slice(0, 57)}…`;
-    out = next;
-  }
-  return out;
+  if (!list.length) return '';
+  const first = list[0].length > 14 ? `${list[0].slice(0, 13)}…` : list[0];
+  return list.length > 1 ? `${first} 외 ${list.length - 1}건` : first;
 }
 
 /**
@@ -493,7 +492,7 @@ function dioLines(a, month) {
     }
     if (t.date < monthStart) line.p = sumAmounts([line.p, t.amount]);
     else line.m = sumAmounts([line.m, t.amount]);
-    const memo = memoOf(t);
+    const memo = t.date < monthStart ? '' : memoOf(t); // 비고는 이 달 거래만
     if (memo) line.memos.set(memo, sumAmounts([line.memos.get(memo) ?? 0, t.amount]));
   }
   return lines.map((x) => ({ name: x.name, side: x.side, p: x.p, m: x.m, auto: autoNote(x.memos, x.name) }));

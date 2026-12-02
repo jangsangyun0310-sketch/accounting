@@ -10,6 +10,21 @@ export const DEFAULT_ITEMS = [
   { id: null, direction: 'OUT', name: '기타' },
 ];
 
+const line = (direction) => (name) => ({ id: null, direction, name });
+/**
+ * 본당발전기금 통장의 기본 줄 (교구 특별회계 결산서 양식): 수입은 모두 '본당 발전기금',
+ * 내용에 '재산조성비'라고 적은 수입만 재산조성비, '이자'는 수입이자 (guessItem 이 그렇게 짐작한다).
+ */
+export const DEVELOPMENT_FUND_ITEMS = [
+  ...['본당 발전기금', '재산조성비', '수입이자', '기타'].map(line('IN')),
+  ...['관리 운영비', '재산세', '기타'].map(line('OUT')),
+];
+
+/** 내역 줄을 정하지 않은 통장의 기본 줄: 본당발전기금은 교구 양식 줄, 나머지는 DEFAULT_ITEMS */
+export function defaultItemsFor(account) {
+  return String(account?.name ?? '').replace(/\s/g, '').includes('발전기금') ? DEVELOPMENT_FUND_ITEMS : DEFAULT_ITEMS;
+}
+
 /** 내역 줄로 쓸 수 없는 이름 (결산서에 따로 있는 줄) */
 export const RESERVED_ITEM_NAMES = ['전년도이월금', '수입계', '지출계', '잔액'];
 
@@ -19,7 +34,7 @@ const isInterest = (i) => norm(i.name).includes('이자');
 
 /** 그 통장의 교구보고 내역 줄: 정해 둔 줄, 없으면 기본 줄 */
 export function itemsOf(account) {
-  return account?.items?.length ? account.items : DEFAULT_ITEMS;
+  return account?.items?.length ? account.items : defaultItemsFor(account);
 }
 
 /**

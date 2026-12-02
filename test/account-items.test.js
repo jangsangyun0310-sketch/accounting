@@ -139,3 +139,18 @@ test('짐작: 같은 이름 · 이름을 품은 내용 · 이자 · 나머지는
   assert.equal(itemFor(items, { direction: 'IN', memo: '이자', itemId: 1 }).id, 1);
   assert.equal(itemFor(items, { direction: 'IN', memo: '이자', itemId: 6 }).id, 3);
 });
+
+test('본당발전기금 기본 줄: 수입은 모두 본당 발전기금, 재산조성비라고 적은 것만 재산조성비', async () => {
+  const { itemsOf: linesOf } = await import('../public/js/shared/items.js');
+  const items = linesOf({ name: '본당발전기금', items: [] });
+  const g = (direction, memo) => guessItem(items, { direction, memo }).name;
+  assert.equal(g('IN', '약정 헌금'), '본당 발전기금');
+  assert.equal(g('IN', '10월 발전기금'), '본당 발전기금');
+  assert.equal(g('IN', ''), '본당 발전기금');
+  assert.equal(g('IN', '12월 재산조성비'), '재산조성비');
+  assert.equal(g('IN', '재산조성비'), '재산조성비');
+  assert.equal(g('IN', '예금 이자'), '수입이자');
+  assert.equal(g('OUT', '보일러 수리'), '관리 운영비');
+  assert.equal(g('OUT', '재산세 납부'), '재산세');
+  assert.equal(guessItem(linesOf({ name: '2차 헌금', items: [] }), { direction: 'IN', memo: '헌금' }).name, '수입');
+});

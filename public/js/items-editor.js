@@ -3,6 +3,7 @@
 import { api, esc } from './api.js';
 import { attempt, bindAmountInput } from './ui.js';
 import { formatWon } from './shared/money.js';
+import { defaultItemsFor } from './shared/items.js';
 
 const won = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
 
@@ -14,11 +15,12 @@ export async function editAccountItems(accountId) {
   const rows = (dir) => a.items.filter((i) => i.direction === dir)
     .map((i) => ({ id: i.id, name: i.name, opening: i.openingAmount ? formatWon(i.openingAmount) : '' }));
   const blank = (name) => ({ id: null, name, opening: '' });
-  // 정한 줄이 없으면 교구 양식처럼 기본 줄을 채워 둔다
+  // 정한 줄이 없으면 지금 교구보고에 나오는 기본 줄을 채워 둔다 (본당발전기금은 교구 양식 줄)
+  const preset = (dir) => defaultItemsFor(a).filter((i) => i.direction === dir).map((i) => blank(i.name));
   const draft = {
     carryIn: a.carryIn == null ? '' : formatWon(a.carryIn),
-    IN: a.items.length ? rows('IN') : [blank(a.name.replace(/\s*(통장|예치금|계좌)$/, '')), blank('수입이자'), blank('기타')],
-    OUT: a.items.length ? rows('OUT') : [blank(''), blank('기타')],
+    IN: a.items.length ? rows('IN') : preset('IN'),
+    OUT: a.items.length ? rows('OUT') : preset('OUT'),
   };
 
   const dlg = document.createElement('dialog');
