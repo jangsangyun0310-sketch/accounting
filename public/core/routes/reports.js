@@ -151,13 +151,16 @@ export async function accounts({ env, url }) {
   const db = env.DB;
   // 결재란: doc=month 이면 결산서(월말결산서 · 금전출납부 · 총계정원장 공용), week 는 주간결산서, 아니면 통장별 내역
   const doc = ['month', 'week'].includes(p.get('doc')) ? p.get('doc') : 'accounts';
-  const [summary, txs, parish, lastClosed, steps] = await Promise.all([
+  const [summary, txs, parish, lastClosed, steps, itemRows, carryRows] = await Promise.all([
     computePeriod(db, from, to),
     db.prepare(`${TX_SELECT} WHERE t.tx_date BETWEEN ? AND ? AND t.status = 'POSTED' ORDER BY t.tx_date, t.id`).bind(from, to).all(),
-    db.prepare('SELECT parish_name, writer_name FROM parish_settings WHERE id = 1').first(),
+    db.prepare('SELECT parish_name, writer_name, start_date FROM parish_settings WHERE id = 1').first(),
     db.prepare(`SELECT MAX(close_date) AS d FROM daily_closings WHERE status = 'CLOSED'`).first('d'),
     approvalOf(db, doc),
+    db.prepare('SELECT id, account_id, direction, name, opening_amount FROM account_items ORDER BY account_id, direction, sort_order, id').all(),
+    db.prepare('SELECT id, carry_in FROM accounts').all(),
   ]);
+  const carryOf = new Map(carryRows.results.map((r) => [r.id, r.carry_in]));
   const rows = txs.results.map(mapTx);
 
   const list = summary.accounts.map((a) => {
@@ -166,7 +169,7 @@ export async function accounts({ env, url }) {
       balance = sumAmounts([balance, t.direction === 'IN' ? t.amount : -t.amount]);
       return {
         id: t.id, date: t.date, kind: t.kind, direction: t.direction, deduction: t.deduction,
-        subjectName: t.subjectName, counterpartName: t.counterpartName, payer: t.payer,
+        subjectName: t.subjectName, counterpartName: t.counterpartName, payer: t.payer, itemId: t.itemId,
         memo: t.memo, voucherNo: t.voucherNo, amount: t.amount, balance,
       };
     });
@@ -177,6 +180,10 @@ export async function accounts({ env, url }) {
       id: a.id, name: a.name, fundCode: a.fundCode, isCash: a.isCash, dividerAfter: a.dividerAfter, prev: a.prev, in: inSum, out: outSum, end: a.end,
       // 이체를 뺀 수입 · 지출과 이체 (월말결산서 · 금전출납부용)
       income: a.income, expense: a.expense, transferIn: a.transferIn, transferOut: a.transferOut,
+      // 월말결산서: 내역 줄 (openingAmount = 개시 전 누계), 개시한 해의 전년도 이월금 (null = 적지 않음)
+      items: itemRows.results.filter((i) => i.account_id === a.id)
+        .map((i) => ({ id: i.id, direction: i.direction, name: i.name, openingAmount: i.opening_amount })),
+      carryIn: carryOf.get(a.id) ?? null,
       rows: items,
     };
   }).sort((a, b) => b.isCash - a.isCash); // 사무실 현금을 맨 위에
@@ -189,6 +196,7 @@ export async function accounts({ env, url }) {
     parishName: parish?.parish_name ?? '',
     writerName: parish?.writer_name ?? '',
     approvalSteps: steps,
+    startDate: parish?.start_date ?? null, // 운영 개시일 (월말결산서: 개시한 해는 개시 전 누계를 더한다)
     status: lastClosed && lastClosed >= to ? 'CLOSED' : 'PROVISIONAL',
     closedThrough: lastClosed ?? null,
     funds: summary.funds.map(({ code, name }) => ({ code, name })),

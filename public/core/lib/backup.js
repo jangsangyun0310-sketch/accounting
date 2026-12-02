@@ -15,7 +15,10 @@ export const TABLES = [
   // defaults: 나중에 생긴 칸 — 예전 백업에 없으면 이 값으로 복구한다 (is_cash: 2026-10-11, divider_after: 2026-10-27)
   { name: 'accounts', order: 'id',
     columns: ['id', 'fund_id', 'name', 'bank_name', 'account_no', 'opening_balance', 'sort_order', 'is_active',
-      'created_at', 'created_by', 'updated_at', 'updated_by', 'is_cash', 'divider_after'], defaults: { is_cash: 0, divider_after: 0 } },
+      'created_at', 'created_by', 'updated_at', 'updated_by', 'is_cash', 'divider_after', 'carry_in'], defaults: { is_cash: 0, divider_after: 0, carry_in: null } },
+  // 월말결산서 내역 줄 (2026-12-02 이전 백업에는 없다)
+  { name: 'account_items', order: 'id', optional: true,
+    columns: ['id', 'account_id', 'direction', 'name', 'sort_order', 'opening_amount', 'updated_at', 'updated_by'] },
   { name: 'budget_subjects', order: 'parent_id IS NOT NULL, id',
     columns: ['id', 'kind', 'parent_id', 'code', 'name', 'sort_order', 'is_active',
       'created_at', 'created_by', 'updated_at', 'updated_by', 'allow_deduction', 'is_equipment'], defaults: { allow_deduction: 0, is_equipment: 0 } },
@@ -47,6 +50,8 @@ export const TABLES = [
       'voucher_no', 'status', 'replaces_id', 'void_reason', 'voided_at', 'voided_by', 'created_at', 'created_by'] },
   // 납부자 (2026-10-11 이전 백업에는 없다). 거래 다음에 넣는다
   { name: 'tx_payers', order: 'tx_id', optional: true, columns: ['tx_id', 'payer', 'updated_at', 'updated_by'] },
+  // 거래마다 고른 내역 줄 (2026-12-02 이전 백업에는 없다). 거래 다음에 넣는다
+  { name: 'tx_items', order: 'tx_id', optional: true, columns: ['tx_id', 'item_id', 'updated_at', 'updated_by'] },
   // 월말결산서 비고 (2026-10-19 이전 백업에는 없다)
   { name: 'month_notes', order: 'month, account_id, row_key', optional: true,
     columns: ['month', 'account_id', 'row_key', 'note', 'updated_at', 'updated_by'] },
@@ -216,8 +221,8 @@ export function restoreStatements(db, tables) {
     const posted = new Set(tables.transactions.filter((x) => x.status === 'POSTED').map((x) => x.id));
     const rows = t.name === 'transactions'
       ? tables.transactions.filter((x) => x.status === 'POSTED').map((x) => ({ ...x, replaces_id: null }))
-      : t.name === 'tx_payers'
-        ? (tables.tx_payers ?? []).filter((x) => posted.has(x.tx_id)) // 복구하지 않는 거래의 이름은 뺀다
+      : t.name === 'tx_payers' || t.name === 'tx_items'
+        ? (tables[t.name] ?? []).filter((x) => posted.has(x.tx_id)) // 복구하지 않는 거래의 이름 · 내역은 뺀다
         : (tables[t.name] ?? []).map((x) => (t.defaults ? { ...t.defaults, ...x } : x));
     for (const chunk of chunkRows(rows)) statements.push(db.prepare(sql).bind(JSON.stringify(chunk)));
   }

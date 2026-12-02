@@ -27,6 +27,7 @@ import m0018 from '../public/migrations/0018_doc_approvals.sql';
 import m0019 from '../public/migrations/0019_week_approval.sql';
 import m0020 from '../public/migrations/0020_month_notes.sql';
 import m0021 from '../public/migrations/0021_account_divider.sql';
+import m0022 from '../public/migrations/0022_account_items.sql';
 
 const MIGRATION_FILES = [
   { name: '0001_init.sql', sql: m0001 },
@@ -49,6 +50,7 @@ const MIGRATION_FILES = [
   { name: '0019_week_approval.sql', sql: m0019 },
   { name: '0020_month_notes.sql', sql: m0020 },
   { name: '0021_account_divider.sql', sql: m0021 },
+  { name: '0022_account_items.sql', sql: m0022 },
 ];
 
 export class Ledger extends DurableObject {

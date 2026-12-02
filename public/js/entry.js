@@ -1,12 +1,14 @@
 // 거래 입력 화면: 수입·지출·이체 입력, 수정, 삭제 + 통장 가계부 (통장마다 한 달 내역과 잔액)
 // + 마감 줄: 입력을 마치면 이 화면에서 바로 마감하고, 요약 복사 · 일일결산서 보기 (달력 · 마감취소는 일 마감 화면)
 // 과목은 고르지 않는다 (통장이 과목 역할). 수입은 봉헌자를 꼭 적는다 (연말정산 때 이름으로 모음).
+// 내역: 그 통장에 월말결산서 내역 줄을 정해 두었으면 줄 하나를 고른다 (처음에는 내용 글자로 짐작, 직접 고르면 그대로).
 import { href } from './base.js';
 import { api, esc } from './api.js';
 import { initPage, bindAmountInput, toast } from './ui.js';
 import { closeBarHtml, copyText, openCloseDialog, specialSummary } from './closebar.js';
 import { formatWon, parseAmount } from './shared/money.js';
 import { addDays, formatKoreanDate, isValidDate, monthStart, todayKST } from './shared/dates.js';
+import { guessItem } from './shared/items.js';
 
 const PREF_KEY = 'bondang.entryPrefs.v2';
 const $ = (id) => document.getElementById(id);
@@ -53,6 +55,24 @@ function updatePayerField() {
   if (!show) $('payer').value = '';
 }
 
+/** 내역 칸: 그 통장에 이 쪽(수입/지출) 내역 줄을 정해 두었을 때. chosen = 고를 줄 id (없으면 내용으로 짐작) */
+let itemTouched = false; // 직접 골랐으면 내용을 바꿔도 짐작으로 바꾸지 않는다
+function updateItemField(chosen = null) {
+  const account = settings.accounts.find((a) => a.id === Number($('account').value));
+  const list = kind === 'TRANSFER' ? [] : (account?.items ?? []).filter((i) => i.direction === kind);
+  $('item-field').hidden = !list.length;
+  $('item').innerHTML = list.map((i) => `<option value="${i.id}">${esc(i.name)}</option>`).join('');
+  itemTouched = chosen != null && list.some((i) => i.id === chosen);
+  if (itemTouched) $('item').value = String(chosen);
+  else guessItemField();
+}
+function guessItemField() {
+  if (itemTouched || $('item-field').hidden) return;
+  const account = settings.accounts.find((a) => a.id === Number($('account').value));
+  const hit = guessItem(account?.items ?? [], { direction: kind, memo: $('memo').value });
+  if (hit) $('item').value = String(hit.id);
+}
+
 /** 전에 적은 봉헌자 이름 (자동 완성) */
 async function loadPayers() {
   const { payers } = await api('/api/payers');
@@ -82,6 +102,7 @@ function setKind(next, values = next === 'TRANSFER' ? prefs.TRANSFER ?? {} : {})
     setSelect($('account'), accountOptions(values.accountId), values.accountId ?? bookAccountId);
   }
   updatePayerField();
+  updateItemField(values.itemId ?? null);
   loadMemos().catch(() => {});
 }
 
@@ -219,6 +240,7 @@ function resetForNext() {
   $('amount').value = '';
   $('memo').value = '';
   $('payer').value = '';
+  updateItemField();
   visibleFields()[0]?.focus();
 }
 
@@ -263,6 +285,7 @@ async function save() {
         return;
       }
     }
+    if (!$('item-field').hidden) body.itemId = Number($('item').value) || null;
     pref = { accountId: body.accountId };
   }
   saving = true;
@@ -306,9 +329,10 @@ async function startEdit(row) {
   editing = row;
   setKind(row.type, row.type === 'TRANSFER'
     ? { fromAccountId: row.fromAccountId, toAccountId: row.toAccountId }
-    : { accountId: row.accountId });
+    : { accountId: row.accountId, itemId: row.itemId });
   $('amount').value = formatWon(row.amount);
   $('memo').value = row.memo;
+  guessItemField();
   $('payer').value = row.payer ?? '';
   $('edit-label').textContent = `${row.date.slice(5).replace('-', '.')} ${{ IN: '수입', OUT: '지출', TRANSFER: '이체' }[row.type]} 거래를`;
   $('edit-banner').hidden = false;
@@ -329,6 +353,7 @@ function endEdit(restore = true) {
     $('amount').value = '';
     $('memo').value = '';
     $('payer').value = '';
+    updateItemField();
     renderLock();
     renderBook();
   }
@@ -366,9 +391,12 @@ const run = (p) => p.catch((err) => toast(err.message, 'error'));
 $('date').addEventListener('change', () => changeDate($('date').value));
 $('account').addEventListener('change', () => {
   updatePayerField();
+  updateItemField();
   loadMemos().catch(() => {});
   selectBook(Number($('account').value));
 });
+$('item').addEventListener('change', () => { itemTouched = true; });
+$('memo').addEventListener('input', guessItemField);
 $('from-account').addEventListener('change', () => selectBook(Number($('from-account').value)));
 $('prev-day').addEventListener('click', () => changeDate(addDays($('date').value, -1)));
 $('next-day').addEventListener('click', () => changeDate(addDays($('date').value, 1)));

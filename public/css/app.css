@@ -220,6 +220,8 @@ kbd {
 .entry-fields .f-voucher { flex: 0 1 120px; }
 .entry-fields .f-payer { flex: 1 1 160px; }
 .entry-fields .f-payer[hidden] { display: none; }
+.entry-fields .f-item { flex: 1 1 140px; }
+.entry-fields .f-item[hidden], #entry[data-kind="TRANSFER"] .f-item { display: none; }
 .payer-name { display: inline-block; font-size: 12px; color: #344054; background: #fff; border: 1px solid #98a2b3; border-radius: 4px; padding: 0 6px; margin-right: 4px; }
 .entry-fields .f-reason { flex: 1 1 200px; }
 .entry-fields .save { padding: 8px 20px; height: 38px; }
@@ -630,6 +632,8 @@ select:has(option.cash-opt:checked) { background-color: var(--cash-bg); }
 /* 거래 조회: 적요 아래 납부자 줄 */
 .payer-row { margin-top: 2px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .payer-row .payer-input { width: 150px; padding: 2px 6px; }
+.item-row { margin-top: 2px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.85em; color: #666; }
+.item-row .item-pick { width: auto; min-width: 110px; padding: 1px 4px; font-size: 1em; }
 .link-btn { background: none; border: none; color: var(--accent); text-decoration: underline; font-size: 12px; padding: 0; cursor: pointer; }
 
 /* 수입 차감(−): 봉헌권 등 */
@@ -717,3 +721,13 @@ dialog#eq-dialog { width: min(720px, 95vw); border: 1px solid var(--line); borde
 dialog.approval-dialog { width: min(640px, 95vw); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; }
 .eq-subjects { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 12px 0; }
 .grand-total { text-align: right; font-size: 16px; margin: 12px 0 0; }
+
+/* 성당 설정 → 통장: 결산서 내역 줄 편집 */
+.grid td.items { min-width: 180px; line-height: 1.4; }
+.items-editor { margin: 12px 0 24px; padding: 14px 16px; border: 1px solid #d9cfa8; border-radius: 8px; background: #fffdf5; }
+.items-editor h4 { margin: 0 0 6px; }
+.items-editor .carry { display: inline-flex; align-items: center; gap: 8px; margin: 4px 0; font-weight: 600; }
+.items-editor .carry input { width: 160px; }
+.items-cols { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; margin: 8px 0; }
+.items-cols .items-table { flex: 1 1 340px; width: auto; }
+.items-table input[name="opening"] { width: 130px; text-align: right; }

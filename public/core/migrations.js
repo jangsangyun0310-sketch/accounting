@@ -22,4 +22,5 @@ export const MIGRATIONS = [
   '0019_week_approval.sql',
   '0020_month_notes.sql',
   '0021_account_divider.sql',
+  '0022_account_items.sql',
 ];

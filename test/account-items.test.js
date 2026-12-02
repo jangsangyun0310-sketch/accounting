@@ -1,0 +1,141 @@
+// 월말결산서 내역 줄: 통장마다 정한 줄, 거래 입력 때 고르기, 마감 후에도 줄만 고치기, 개시 전 누계, 짐작 규칙, 백업·복구
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createDb, d1Adapter, worker } from './helpers.js';
+import { guessItem, itemFor } from '../public/js/shared/items.js';
+
+function setup(db = createDb()) {
+  const env = { DB: d1Adapter(db), AUTH_MODE: 'dev', DEV_USER: 'office@test' };
+  const api = async (method, path, body) => {
+    const res = await worker.fetch(new Request(`http://local${path}`, {
+      method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
+    }), env);
+    return { status: res.status, body: await res.json() };
+  };
+  return { db, api };
+}
+
+async function base(api) {
+  const s = (await api('GET', '/api/settings')).body;
+  const special = s.accounts.filter((a) => a.fundCode === 'SPECIAL' && a.isActive);
+  return { date: s.parish.startDate, acc: special[0], other: special[1] };
+}
+
+const itemsOf = async (api, accountId) => (await api('GET', '/api/settings')).body.accounts.find((a) => a.id === accountId);
+
+test('내역 줄: 정하고 이름 · 순서 바꾸기, 같은 이름 · 따로 있는 줄 이름은 거부, 다른 통장 줄은 못 고름', async () => {
+  const { api } = setup();
+  const b = await base(api);
+  const put = (items, carryIn) => api('PUT', `/api/accounts/${b.acc.id}/items`, { carryIn, items });
+  let r = await put([
+    { direction: 'IN', name: '발전기금' }, { direction: 'IN', name: '수입이자' }, { direction: 'IN', name: '기타' },
+    { direction: 'OUT', name: '관리 운영비' }, { direction: 'OUT', name: '기타' },
+  ]);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  let a = await itemsOf(api, b.acc.id);
+  assert.deepEqual(a.items.map((i) => `${i.direction}:${i.name}`), ['IN:발전기금', 'IN:수입이자', 'IN:기타', 'OUT:관리 운영비', 'OUT:기타']);
+  assert.equal(a.carryIn, null);
+
+  // 거래가 고른 줄은 이름을 바꿔도 그대로
+  const dev = a.items[0];
+  const tx = await api('POST', '/api/transactions', { date: b.date, direction: 'IN', accountId: b.acc.id, amount: 1000, payer: '홍길동', memo: '약정', itemId: dev.id });
+  assert.equal(tx.status, 201, JSON.stringify(tx.body));
+  r = await put([{ id: dev.id, direction: 'IN', name: '본당 발전기금' }, ...a.items.slice(1).map(({ id, direction, name }) => ({ id, direction, name }))], '5,000');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  a = await itemsOf(api, b.acc.id);
+  assert.equal(a.items[0].name, '본당 발전기금');
+  assert.equal(a.items[0].txCount, 1);
+  assert.equal(a.carryIn, 5000);
+  const t = (await api('GET', `/api/day?date=${b.date}`)).body.transactions.find((x) => x.id === tx.body.id);
+  assert.equal(t.itemId, dev.id);
+
+  assert.equal((await put([{ direction: 'IN', name: '기타' }, { direction: 'IN', name: '기 타' }])).status, 400);
+  assert.equal((await put([{ direction: 'IN', name: '전년도 이월금' }])).status, 400);
+  // 다른 통장의 줄 · 반대쪽(지출) 줄은 고를 수 없다
+  const out = a.items.find((i) => i.direction === 'OUT');
+  assert.equal((await api('POST', '/api/transactions', { date: b.date, direction: 'IN', accountId: b.acc.id, amount: 1, payer: 'x', itemId: out.id })).status, 400);
+  assert.equal((await api('POST', '/api/transactions', { date: b.date, direction: 'OUT', accountId: b.other.id, amount: 1, itemId: out.id })).status, 400);
+
+  // 줄을 지우면 그 줄을 고른 거래는 고르지 않은 것으로 (짐작)
+  r = await put(a.items.slice(1).map(({ id, direction, name }) => ({ id, direction, name })));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await api('GET', `/api/day?date=${b.date}`)).body.transactions.find((x) => x.id === tx.body.id).itemId, null);
+});
+
+test('마감한 날도 내역 줄만 고칠 수 있고, 수정하면 새로 고른 줄, 이체 수정은 통장이 같으면 줄 유지', async () => {
+  const { api } = setup();
+  const b = await base(api);
+  await api('PUT', `/api/accounts/${b.acc.id}/items`, { items: [
+    { direction: 'IN', name: '후원회비' }, { direction: 'IN', name: '기타' }, { direction: 'OUT', name: '교구 납부' }, { direction: 'OUT', name: '기타' }] });
+  const [fee, etc] = (await itemsOf(api, b.acc.id)).items;
+  const r = await api('POST', '/api/transactions', { date: b.date, direction: 'IN', accountId: b.acc.id, amount: 3000, payer: '김', itemId: fee.id });
+  // 수정: 다른 줄로
+  assert.equal((await api('PUT', `/api/transactions/${r.body.id}`, { date: b.date, direction: 'IN', accountId: b.acc.id, amount: 3000, payer: '김', itemId: etc.id })).status, 200);
+  const itemOf = async (id) => (await api('GET', `/api/day?date=${b.date}`)).body.transactions.find((x) => x.id === id).itemId;
+  assert.equal(await itemOf(r.body.id), etc.id);
+
+  // 이체 (다른 통장 → 이 통장): 받은 쪽 줄을 고르고, 금액만 고쳐도 줄은 그대로
+  const x = await api('POST', '/api/transfers', { date: b.date, fromAccountId: b.other.id, toAccountId: b.acc.id, amount: 500 });
+  const inId = x.body.ids[1];
+  assert.equal((await api('PUT', `/api/transactions/${inId}/item`, { itemId: fee.id })).status, 200);
+  assert.equal((await api('PUT', `/api/transactions/${inId}`, { date: b.date, fromAccountId: b.other.id, toAccountId: b.acc.id, amount: 700 })).status, 200);
+  assert.equal(await itemOf(inId), fee.id);
+
+  assert.equal((await api('POST', `/api/closings/${b.date}/close`, {})).status, 200);
+  assert.equal((await api('PUT', `/api/transactions/${r.body.id}/item`, { itemId: fee.id })).status, 200);
+  assert.equal(await itemOf(r.body.id), fee.id);
+  assert.equal((await api('PUT', `/api/transactions/${r.body.id}/item`, { itemId: null })).status, 200);
+  assert.equal(await itemOf(r.body.id), null);
+  // 지출 줄은 수입 거래에 못 고름
+  const out = (await itemsOf(api, b.acc.id)).items.find((i) => i.direction === 'OUT');
+  assert.equal((await api('PUT', `/api/transactions/${r.body.id}/item`, { itemId: out.id })).status, 400);
+});
+
+test('결산서 자료에 내역 줄 · 개시 전 누계 · 전년도 이월금 · 고른 줄이 들어 있음, 백업 · 복구', async () => {
+  const { api } = setup();
+  const b = await base(api);
+  await api('PUT', `/api/accounts/${b.acc.id}/items`, { carryIn: 100, items: [
+    { direction: 'IN', name: '발전기금', openingAmount: '2,000' }, { direction: 'OUT', name: '재산세', openingAmount: 500 }] });
+  const [dev] = (await itemsOf(api, b.acc.id)).items;
+  const tx = await api('POST', '/api/transactions', { date: b.date, direction: 'IN', accountId: b.acc.id, amount: 1000, payer: '홍', itemId: dev.id });
+  const y = b.date.slice(0, 4);
+  const rep = (await api('GET', `/api/reports/accounts?from=${y}-01-01&to=${b.date}&doc=month`)).body;
+  const a = rep.accounts.find((x) => x.id === b.acc.id);
+  assert.equal(rep.startDate, b.date);
+  assert.equal(a.carryIn, 100);
+  assert.deepEqual(a.items.map((i) => [i.name, i.openingAmount]), [['발전기금', 2000], ['재산세', 500]]);
+  assert.equal(a.rows.find((r) => r.id === tx.body.id).itemId, dev.id);
+
+  const backup = (await api('GET', '/api/backup')).body;
+  assert.equal(backup.tables.account_items.length, 2);
+  assert.equal(backup.tables.tx_items.length, 1);
+  assert.equal(backup.tables.accounts.find((x) => x.id === b.acc.id).carry_in, 100);
+
+  const fresh = setup(createDb({ seed: false }));
+  const res = await fresh.api('POST', '/api/restore', backup);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const a2 = await itemsOf(fresh.api, b.acc.id);
+  assert.deepEqual(a2.items.map((i) => [i.name, i.openingAmount, i.txCount]), [['발전기금', 2000, 1], ['재산세', 500, 0]]);
+  assert.equal(a2.carryIn, 100);
+});
+
+test('짐작: 같은 이름 · 이름을 품은 내용 · 이자 · 나머지는 첫 줄', () => {
+  const items = [
+    { id: 1, direction: 'IN', name: '발전기금' }, { id: 2, direction: 'IN', name: '재산조성비' },
+    { id: 3, direction: 'IN', name: '수입이자' }, { id: 4, direction: 'IN', name: '기타' },
+    { id: 5, direction: 'OUT', name: '관리 운영비' }, { id: 6, direction: 'OUT', name: '재산세' }, { id: 7, direction: 'OUT', name: '기타' },
+  ];
+  const g = (direction, memo) => guessItem(items, { direction, memo }).id;
+  assert.equal(g('IN', '재산조성비'), 2);
+  assert.equal(g('IN', '12월 재산조성비 이월'), 2);
+  assert.equal(g('IN', '예금 이자'), 3);
+  assert.equal(g('IN', '기타'), 4);
+  assert.equal(g('IN', '약정 헌금'), 1);
+  assert.equal(g('IN', ''), 1);
+  assert.equal(g('OUT', '재산세 납부'), 6);
+  assert.equal(g('OUT', '사제관 수리'), 5);
+  assert.equal(g('OUT', '관리운영비'), 5); // 띄어쓰기 달라도
+  // 고른 줄이 우선, 반대쪽 줄을 골라 두었으면 무시하고 짐작
+  assert.equal(itemFor(items, { direction: 'IN', memo: '이자', itemId: 1 }).id, 1);
+  assert.equal(itemFor(items, { direction: 'IN', memo: '이자', itemId: 6 }).id, 3);
+});

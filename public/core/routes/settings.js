@@ -3,23 +3,24 @@
 import { ApiError, json, readJson } from '../lib/http.js';
 import { auditRowStatement, auditStatement, readRowJson } from '../lib/db.js';
 import {
-  accountInput, approvalTitles, array, bad, bool, id as parseId, noDuplicates, oneOf, parishInput,
+  accountInput, amount, approvalTitles, array, bad, bool, id as parseId, noDuplicates, oneOf, parishInput,
   subjectInput, text, FUND_CODES, SUBJECT_KINDS,
 } from '../lib/validate.js';
 
 import { count, massTime, MASS_KINDS } from './journal.js';
 import { APPROVAL_DOCS } from '../lib/approvals.js';
+import { RESERVED_ITEM_NAMES } from '../../js/shared/items.js';
 
 const FUND_ID = { GENERAL: 1, SPECIAL: 2 };
 
 export async function getSettings({ env }) {
   const db = env.DB;
-  const [parish, funds, accounts, subjects, approvals, flags, schedule, journalStart] = await db.batch([
+  const [parish, funds, accounts, subjects, approvals, flags, schedule, journalStart, items] = await db.batch([
     db.prepare('SELECT parish_name, start_date, writer_name, setup_completed FROM parish_settings WHERE id = 1'),
     db.prepare('SELECT id, code, name FROM funds ORDER BY sort_order'),
     db.prepare(
       `SELECT a.id, f.code AS fund_code, a.name, a.bank_name, a.account_no, a.opening_balance,
-              a.sort_order, a.is_active, a.is_cash, a.divider_after,
+              a.sort_order, a.is_active, a.is_cash, a.divider_after, a.carry_in,
               (SELECT COUNT(*) FROM transactions t WHERE t.account_id = a.id) AS tx_count
        FROM accounts a JOIN funds f ON f.id = a.fund_id
        ORDER BY f.sort_order, a.sort_order, a.id`
@@ -36,6 +37,8 @@ export async function getSettings({ env }) {
     ),
     db.prepare('SELECT id, weekday, mass_time, name, kind FROM mass_schedule ORDER BY weekday, mass_time, id'),
     db.prepare('SELECT start_households, start_members, offering_subject_id FROM journal_settings WHERE id = 1'),
+    db.prepare(`SELECT i.id, i.account_id, i.direction, i.name, i.opening_amount, (SELECT COUNT(*) FROM tx_items x WHERE x.item_id = i.id) AS tx_count
+                FROM account_items i ORDER BY i.account_id, i.direction, i.sort_order, i.id`),
   ]);
   const p = parish.results[0] ?? null;
   const f = flags.results[0];
@@ -47,6 +50,10 @@ export async function getSettings({ env }) {
       id: a.id, fundCode: a.fund_code, name: a.name, bankName: a.bank_name, accountNo: a.account_no,
       openingBalance: a.opening_balance, sortOrder: a.sort_order, isActive: a.is_active === 1, isCash: a.is_cash === 1,
       dividerAfter: a.divider_after === 1, txCount: a.tx_count,
+      carryIn: a.carry_in, // 개시한 해의 전년도 이월금 (null = 적지 않음)
+      // 월말결산서 내역 줄 (수입 줄 → 지출 줄, 정한 순서). openingAmount = 개시 전 누계
+      items: items.results.filter((i) => i.account_id === a.id)
+        .map((i) => ({ id: i.id, direction: i.direction, name: i.name, openingAmount: i.opening_amount, txCount: i.tx_count })),
     })),
     subjects: subjects.results.map((s) => ({
       id: s.id, kind: s.kind, parentId: s.parent_id, code: s.code, name: s.name,
@@ -158,6 +165,48 @@ export async function setAccountDivider({ request, env, actor, params }) {
     db.prepare('UPDATE accounts SET divider_after = ?, updated_at = ?, updated_by = ? WHERE id = ?')
       .bind(on ? 1 : 0, new Date().toISOString(), actor.email, id),
     auditRowStatement(db, { actor: actor.email, action: 'UPDATE', table: 'accounts', id, beforeJson: before }),
+  ]);
+  return json({ ok: true });
+}
+
+/**
+ * PUT /api/accounts/:id/items { carryIn, items: [{ id?, direction, name, openingAmount }] } : 그 통장의 월말결산서 내역 줄을 통째로 바꾼다.
+ * carryIn = 개시한 해의 전년도 이월금 (빈 값이면 적지 않음), openingAmount = 개시 전 누계.
+ * 보낸 순서가 결산서 순서. id 가 있는 줄은 이름 · 순서만 바뀌고(고른 거래는 그대로), 빠진 줄은 지운다(그 줄을 고른 거래는 다시 짐작).
+ */
+export async function setAccountItems({ request, env, actor, params }) {
+  const db = env.DB;
+  await requireSetup(db);
+  const accountId = parseId(params.id, '통장 번호');
+  await requireRow(db, 'accounts', accountId, '통장');
+  const body = await readJson(request);
+  const carryIn = body?.carryIn === '' || body?.carryIn == null ? null : amount(body.carryIn, '전년도 이월금', { allowZero: true });
+  const list = array(body?.items, '내역', { max: 60 }).map((x) => ({
+    id: x?.id ? parseId(x.id, '내역 번호') : null,
+    direction: oneOf(x?.direction, ['IN', 'OUT'], '수입/지출 구분'),
+    name: text(x?.name, '내역 이름', { max: 30 }),
+    openingAmount: x?.openingAmount ? amount(x.openingAmount, '개시 전 누계', { allowZero: true }) : 0,
+  }));
+  for (const dir of ['IN', 'OUT']) noDuplicates(list.filter((x) => x.direction === dir).map((x) => x.name.replace(/\s/g, '')), dir === 'IN' ? '수입 내역' : '지출 내역');
+  const reserved = list.find((x) => RESERVED_ITEM_NAMES.includes(x.name.replace(/\s/g, '')));
+  if (reserved) throw bad(`'${reserved.name}' 줄은 결산서에 따로 있어 내역으로 쓸 수 없습니다.`, 'RESERVED_ITEM');
+  const { results: existing } = await db.prepare('SELECT id, direction FROM account_items WHERE account_id = ?').bind(accountId).all();
+  const known = new Map(existing.map((r) => [r.id, r.direction]));
+  for (const x of list) {
+    if (x.id && known.get(x.id) !== x.direction) throw bad('내역 줄이 바뀌었습니다. 화면을 새로고침하세요.', 'STALE_ITEM');
+  }
+  const keep = new Set(list.filter((x) => x.id).map((x) => x.id));
+  const now = new Date().toISOString();
+  await db.batch([
+    ...existing.filter((r) => !keep.has(r.id)).map((r) => db.prepare('DELETE FROM account_items WHERE id = ?').bind(r.id)),
+    ...list.map((x, i) => (x.id
+      ? db.prepare('UPDATE account_items SET name = ?, opening_amount = ?, sort_order = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+        .bind(x.name, x.openingAmount, i + 1, now, actor.email, x.id)
+      : db.prepare(`INSERT INTO account_items (account_id, direction, name, opening_amount, sort_order, updated_at, updated_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(accountId, x.direction, x.name, x.openingAmount, i + 1, now, actor.email))),
+    db.prepare('UPDATE accounts SET carry_in = ? WHERE id = ?').bind(carryIn, accountId),
+    auditStatement(db, { actor: actor.email, entity: 'account_items', entityId: accountId, action: 'UPDATE',
+      after: { carryIn, items: list.map((x) => `${x.direction}:${x.name}:${x.openingAmount}`) } }),
   ]);
   return json({ ok: true });
 }
