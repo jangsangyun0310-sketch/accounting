@@ -464,20 +464,21 @@ const memoOf = (t) => (t.memo ?? '').trim()
   || (t.kind === 'TRANSFER' && t.counterpartName ? `${t.counterpartName}${t.direction === 'IN' ? '에서' : '(으)로'} 이체` : '');
 
 /**
- * 비고 자동 글: 이 달 거래의 내용만, 큰 금액 순으로 이어 적는다 (예: 2차 헌금 "성소주일, 자선주일").
- * '2차헌금' 글자는 빼고(줄 이름이라), 줄 이름과 같은 내용도 뺀다. 비고 칸이 좁아 20자를 넘으면 "외 n건".
+ * 비고 자동 글: 이 달 거래의 내용만, 날짜 순으로 이어 적는다 (예: 2차 헌금 "성소주일, 자선주일").
+ * '2차헌금' 글자는 빼고(줄 이름이라), 줄 이름과 같은 내용도 뺀다. 내용은 모두 (비고 칸을 넓힘).
  */
 function autoNote(memos, itemName) {
   const norm = (x) => x.replace(/\s/g, '');
   const list = [];
-  for (const [m] of [...memos].sort((x, y) => y[1] - x[1])) {
+  for (const [m] of memos) { // 날짜 순 (거래 순서)
     const text = m.replace(/2차\s*헌금/g, '').replace(/\s+/g, ' ').trim();
     if (text && norm(text) !== norm(itemName) && !list.includes(text)) list.push(text);
   }
   if (!list.length) return '';
-  let out = list[0].length > 18 ? `${list[0].slice(0, 17)}…` : list[0];
+  // 모두 적는다 (2차헌금이 두 번이면 둘 다). 비고는 60자까지 저장되므로 넘칠 때만 "외 n건"
+  let out = list[0].slice(0, 60);
   for (let i = 1; i < list.length; i++) {
-    if (`${out}, ${list[i]}`.length > 20) return `${out} 외 ${list.length - i}건`;
+    if (`${out}, ${list[i]}`.length > 55) return `${out} 외 ${list.length - i}건`;
     out = `${out}, ${list[i]}`;
   }
   return out;
@@ -545,7 +546,7 @@ function dioSection(a, month, notes) {
       <div class="dio-sec">
         <h2>&lt;${esc(s.name)}&gt; <button type="button" class="secondary small no-print items-edit" data-items-edit="${a.id}">내역 고치기</button></h2>
         <table class="dio-table">
-          <colgroup><col style="width:9.2%"><col style="width:19.1%"><col style="width:16.6%"><col style="width:16.6%"><col style="width:16.6%"><col></colgroup>
+          <colgroup><col style="width:7.5%"><col style="width:16%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col></colgroup>
           <thead><tr><th>구분</th><th>내 역</th><th>전월누계</th><th>금 월 액</th><th>누 계</th><th>비 고</th></tr></thead>
           <tbody>
             <tr><td class="grp" rowspan="${s.inc.length + 2}">수입</td><td class="item">전년도 이월금</td>${three(s.carry, 0)}${fixed('전년도 12월 잔액')}</tr>
@@ -703,7 +704,7 @@ function dioceseXlsx() {
   return {
     name: '특별회계 결산서',
     rows,
-    widths: [6.66, 14.78, 12.66, 12.78, 12.78, 17],
+    widths: [6.2, 13.5, 11.5, 11.5, 11.5, 30], // 비고 칸을 넓게 (사용자 요청: 2차헌금 내용을 다 넣게)
     merges,
     heights,
     page: { fitWidth: true, center: false, margins: { top: 0.4, bottom: 0.4, left: 0.35, right: 0.35 } },

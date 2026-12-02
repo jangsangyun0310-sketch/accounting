@@ -117,7 +117,7 @@ body.report-page { background: #e9ecf0; }
 .dio-table .grp, .dio-table .item { text-align: center; }
 .dio-table td.amt { text-align: right; padding-right: 2mm; white-space: nowrap; }
 .dio-table td.amt.zero { padding-right: 4mm; }
-.dio-table td.memo { padding: 0 0.8mm; }
+.dio-table td.memo { padding: 0 0.8mm; font-size: 0.92em; } /* 비고는 내용을 모두 적으니 조금 작게 */
 .dio-table td.memo input { width: 100%; border: none; border-radius: 0; background: #fffbe6; font: inherit; color: #000; padding: 0 0.6mm; height: auto; min-width: 0; }
 .dio-table td.memo input:focus { outline: 2px solid var(--accent); background: #fff; }
 @media print { .dio-table td.memo input { background: none; } }
