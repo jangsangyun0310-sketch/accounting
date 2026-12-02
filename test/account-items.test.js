@@ -176,3 +176,11 @@ test('교구 양식 기본 줄: 2차 헌금 · 성소 후원회비(미사예물�
   assert.equal(g('성소 후원회비', 'IN', '예금 이자'), '수입이자');
 });
 
+
+test('2차 헌금: 초남이성지는 기타 (수입 · 지출 모두)', async () => {
+  const { itemsOf: linesOf } = await import('../public/js/shared/items.js');
+  const items = linesOf({ name: '2차 헌금', items: [] });
+  assert.equal(guessItem(items, { direction: 'IN', memo: '초남이성지 2차헌금' }).name, '기타');
+  assert.equal(guessItem(items, { direction: 'OUT', memo: '초남이 성지 송금' }).name, '기타');
+  assert.equal(guessItem(items, { direction: 'OUT', memo: '성소주일 교구 송금' }).name, '교구 납부');
+});

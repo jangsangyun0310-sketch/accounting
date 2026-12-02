@@ -36,8 +36,8 @@ export function defaultItemsFor(account) {
   return p.items ?? [...[p.in, '수입이자', '기타'].map(line('IN')), ...[p.out, '기타'].map(line('OUT'))];
 }
 
-/** 내용에 이 글자가 있으면 '기타' 줄 (예: 성소 후원회비의 미사예물) */
-const ETC_WORDS = ['미사예물'];
+/** 내용에 이 글자가 있으면 '기타' 줄 (성소 후원회비의 미사예물, 2차 헌금의 초남이성지 — 사용자 2026-12-02) */
+const ETC_WORDS = ['미사예물', '초남이'];
 
 /** 내역 줄로 쓸 수 없는 이름 (결산서에 따로 있는 줄) */
 export const RESERVED_ITEM_NAMES = ['전년도이월금', '수입계', '지출계', '잔액'];
@@ -75,13 +75,14 @@ export function guessItem(items, t) {
   if (memo) {
     const exact = list.find((i) => norm(i.name) === memo);
     if (exact) return exact;
-    const hit = [...list].sort((a, b) => norm(b.name).length - norm(a.name).length)
-      .find((i) => !isEtc(i) && memo.includes(norm(i.name)));
-    if (hit) return hit;
+    // 미사예물 · 초남이성지 는 줄 이름(예: '2차헌금')이 함께 적혀 있어도 기타
     if (ETC_WORDS.some((w) => memo.includes(w))) {
       const etc = list.find(isEtc);
       if (etc) return etc;
     }
+    const hit = [...list].sort((a, b) => norm(b.name).length - norm(a.name).length)
+      .find((i) => !isEtc(i) && memo.includes(norm(i.name)));
+    if (hit) return hit;
     if (memo.includes('이자')) {
       const interest = list.find(isInterest);
       if (interest) return interest;

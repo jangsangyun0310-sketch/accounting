@@ -464,15 +464,23 @@ const memoOf = (t) => (t.memo ?? '').trim()
   || (t.kind === 'TRANSFER' && t.counterpartName ? `${t.counterpartName}${t.direction === 'IN' ? '에서' : '(으)로'} 이체` : '');
 
 /**
- * 비고 자동 글: 이 달 거래의 내용만, 큰 금액 순. 교구 양식의 비고 칸이 좁아(한글 10자 남짓)
- * 첫 내용 하나만 적고 나머지는 "외 n건" (예: "약정 헌금 외 2건"). 줄 이름과 같은 내용은 빼고 센다.
+ * 비고 자동 글: 이 달 거래의 내용만, 큰 금액 순으로 이어 적는다 (예: 2차 헌금 "성소주일, 자선주일").
+ * '2차헌금' 글자는 빼고(줄 이름이라), 줄 이름과 같은 내용도 뺀다. 비고 칸이 좁아 20자를 넘으면 "외 n건".
  */
 function autoNote(memos, itemName) {
   const norm = (x) => x.replace(/\s/g, '');
-  const list = [...memos].filter(([m]) => m && norm(m) !== norm(itemName)).sort((x, y) => y[1] - x[1]).map(([m]) => m);
+  const list = [];
+  for (const [m] of [...memos].sort((x, y) => y[1] - x[1])) {
+    const text = m.replace(/2차\s*헌금/g, '').replace(/\s+/g, ' ').trim();
+    if (text && norm(text) !== norm(itemName) && !list.includes(text)) list.push(text);
+  }
   if (!list.length) return '';
-  const first = list[0].length > 14 ? `${list[0].slice(0, 13)}…` : list[0];
-  return list.length > 1 ? `${first} 외 ${list.length - 1}건` : first;
+  let out = list[0].length > 18 ? `${list[0].slice(0, 17)}…` : list[0];
+  for (let i = 1; i < list.length; i++) {
+    if (`${out}, ${list[i]}`.length > 20) return `${out} 외 ${list.length - i}건`;
+    out = `${out}, ${list[i]}`;
+  }
+  return out;
 }
 
 /**
