@@ -184,3 +184,13 @@ test('2차 헌금: 초남이성지는 기타 (수입 · 지출 모두)', async (
   assert.equal(guessItem(items, { direction: 'OUT', memo: '초남이 성지 송금' }).name, '기타');
   assert.equal(guessItem(items, { direction: 'OUT', memo: '성소주일 교구 송금' }).name, '교구 납부');
 });
+
+test('불우이웃돕기는 관리 운영비가 아니라 기타', async () => {
+  const { itemsOf: linesOf } = await import('../public/js/shared/items.js');
+  const fund = linesOf({ name: '본당발전기금', items: [] });
+  assert.equal(guessItem(fund, { direction: 'OUT', memo: '불우이웃돕기' }).name, '기타');
+  assert.equal(guessItem(fund, { direction: 'OUT', memo: '불우 이웃 돕기 성금' }).name, '기타');
+  assert.equal(guessItem(fund, { direction: 'OUT', memo: '보일러 수리' }).name, '관리 운영비');
+  const second = linesOf({ name: '2차 헌금', items: [] });
+  assert.equal(guessItem(second, { direction: 'OUT', memo: '이웃돕기 송금' }).name, '기타');
+});

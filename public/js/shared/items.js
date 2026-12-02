@@ -37,7 +37,7 @@ export function defaultItemsFor(account) {
 }
 
 /** 내용에 이 글자가 있으면 '기타' 줄 (성소 후원회비의 미사예물, 2차 헌금의 초남이성지 — 사용자 2026-12-02) */
-const ETC_WORDS = ['미사예물', '초남이'];
+const ETC_WORDS = ['미사예물', '초남이', '이웃돕기']; // 이웃돕기: 불우이웃돕기는 성당 관리 운영비가 아님
 
 /** 내역 줄로 쓸 수 없는 이름 (결산서에 따로 있는 줄) */
 export const RESERVED_ITEM_NAMES = ['전년도이월금', '수입계', '지출계', '잔액'];
