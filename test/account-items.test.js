@@ -40,10 +40,10 @@ test('내역 줄: 정하고 이름 · 순서 바꾸기, 같은 이름 · 따로 
   const dev = a.items[0];
   const tx = await api('POST', '/api/transactions', { date: b.date, direction: 'IN', accountId: b.acc.id, amount: 1000, payer: '홍길동', memo: '약정', itemId: dev.id });
   assert.equal(tx.status, 201, JSON.stringify(tx.body));
-  r = await put([{ id: dev.id, direction: 'IN', name: '본당 발전기금' }, ...a.items.slice(1).map(({ id, direction, name }) => ({ id, direction, name }))], '5,000');
+  r = await put([{ id: dev.id, direction: 'IN', name: '본당발전기금' }, ...a.items.slice(1).map(({ id, direction, name }) => ({ id, direction, name }))], '5,000');
   assert.equal(r.status, 200, JSON.stringify(r.body));
   a = await itemsOf(api, b.acc.id);
-  assert.equal(a.items[0].name, '본당 발전기금');
+  assert.equal(a.items[0].name, '본당발전기금');
   assert.equal(a.items[0].txCount, 1);
   assert.equal(a.carryIn, 5000);
   const t = (await api('GET', `/api/day?date=${b.date}`)).body.transactions.find((x) => x.id === tx.body.id);
@@ -128,8 +128,8 @@ test('짐작: 같은 이름 · 이름을 품은 내용 · 이자 · 나머지는
   const g = (direction, memo) => guessItem(items, { direction, memo }).id;
   assert.equal(g('IN', '재산조성비'), 2);
   assert.equal(g('IN', '12월 재산조성비 이월'), 2);
-  assert.equal(g('IN', '예금 이자'), 3);
-  assert.equal(g('IN', '기타'), 4);
+  assert.equal(g('IN', '예금 이자'), 1); // 발전기금 통장: 수입은 재산조성비라고 적은 것 말고 모두 발전기금
+  assert.equal(g('IN', '기타'), 1);
   assert.equal(g('IN', '약정 헌금'), 1);
   assert.equal(g('IN', ''), 1);
   assert.equal(g('OUT', '재산세 납부'), 6);
@@ -137,19 +137,24 @@ test('짐작: 같은 이름 · 이름을 품은 내용 · 이자 · 나머지는
   assert.equal(g('OUT', '관리운영비'), 5); // 띄어쓰기 달라도
   // 고른 줄이 우선, 반대쪽 줄을 골라 두었으면 무시하고 짐작
   assert.equal(itemFor(items, { direction: 'IN', memo: '이자', itemId: 1 }).id, 1);
-  assert.equal(itemFor(items, { direction: 'IN', memo: '이자', itemId: 6 }).id, 3);
+  assert.equal(itemFor(items, { direction: 'IN', memo: '이자', itemId: 6 }).id, 1);
+  assert.equal(itemFor(items, { direction: 'IN', memo: '이자', itemId: 3 }).id, 3); // 직접 고른 수입이자는 그대로
+  // 발전기금 줄이 없는 통장은 이자 → 이자 줄
+  const plain = [{ id: 1, direction: 'IN', name: '헌금' }, { id: 3, direction: 'IN', name: '수입이자' }, { id: 4, direction: 'IN', name: '기타' }];
+  assert.equal(guessItem(plain, { direction: 'IN', memo: '예금 이자' }).id, 3);
+  assert.equal(guessItem(plain, { direction: 'IN', memo: '기타' }).id, 4);
 });
 
 test('본당발전기금 기본 줄: 수입은 모두 본당 발전기금, 재산조성비라고 적은 것만 재산조성비', async () => {
   const { itemsOf: linesOf } = await import('../public/js/shared/items.js');
   const items = linesOf({ name: '본당발전기금', items: [] });
   const g = (direction, memo) => guessItem(items, { direction, memo }).name;
-  assert.equal(g('IN', '약정 헌금'), '본당 발전기금');
-  assert.equal(g('IN', '10월 발전기금'), '본당 발전기금');
-  assert.equal(g('IN', ''), '본당 발전기금');
+  assert.equal(g('IN', '약정 헌금'), '본당발전기금');
+  assert.equal(g('IN', '10월 발전기금'), '본당발전기금');
+  assert.equal(g('IN', ''), '본당발전기금');
   assert.equal(g('IN', '12월 재산조성비'), '재산조성비');
   assert.equal(g('IN', '재산조성비'), '재산조성비');
-  assert.equal(g('IN', '예금 이자'), '수입이자');
+  assert.equal(g('IN', '예금 이자'), '본당발전기금');
   assert.equal(g('OUT', '보일러 수리'), '관리 운영비');
   assert.equal(g('OUT', '재산세 납부'), '재산세');
   assert.equal(guessItem(linesOf({ name: '2차 헌금', items: [] }), { direction: 'IN', memo: '헌금' }).name, '수입');
