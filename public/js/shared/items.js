@@ -1,4 +1,4 @@
-// 월말결산서 내역 줄 (교구 특별회계 결산서 양식): 통장마다 정해 둔 줄에 거래를 넣는다.
+// 교구보고 내역 줄 (교구 특별회계 결산서 양식): 통장마다 정해 둔 줄에 거래를 넣는다.
 // 화면(거래 입력 · 결산서)과 장부 엔진이 함께 쓴다.
 
 /** 내역 줄을 정하지 않은 통장의 기본 줄 (id 없음) */
@@ -17,7 +17,7 @@ const norm = (s) => String(s ?? '').replace(/\s/g, '');
 const isEtc = (i) => norm(i.name) === '기타';
 const isInterest = (i) => norm(i.name).includes('이자');
 
-/** 그 통장의 결산서 내역 줄: 정해 둔 줄, 없으면 기본 줄 */
+/** 그 통장의 교구보고 내역 줄: 정해 둔 줄, 없으면 기본 줄 */
 export function itemsOf(account) {
   return account?.items?.length ? account.items : DEFAULT_ITEMS;
 }

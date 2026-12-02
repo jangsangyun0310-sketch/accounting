@@ -16,7 +16,7 @@ export const TABLES = [
   { name: 'accounts', order: 'id',
     columns: ['id', 'fund_id', 'name', 'bank_name', 'account_no', 'opening_balance', 'sort_order', 'is_active',
       'created_at', 'created_by', 'updated_at', 'updated_by', 'is_cash', 'divider_after', 'carry_in'], defaults: { is_cash: 0, divider_after: 0, carry_in: null } },
-  // 월말결산서 내역 줄 (2026-12-02 이전 백업에는 없다)
+  // 교구보고 내역 줄 (2026-12-02 이전 백업에는 없다)
   { name: 'account_items', order: 'id', optional: true,
     columns: ['id', 'account_id', 'direction', 'name', 'sort_order', 'opening_amount', 'updated_at', 'updated_by'] },
   { name: 'budget_subjects', order: 'parent_id IS NOT NULL, id',

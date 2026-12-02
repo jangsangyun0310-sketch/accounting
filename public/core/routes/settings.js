@@ -51,7 +51,7 @@ export async function getSettings({ env }) {
       openingBalance: a.opening_balance, sortOrder: a.sort_order, isActive: a.is_active === 1, isCash: a.is_cash === 1,
       dividerAfter: a.divider_after === 1, txCount: a.tx_count,
       carryIn: a.carry_in, // 개시한 해의 전년도 이월금 (null = 적지 않음)
-      // 월말결산서 내역 줄 (수입 줄 → 지출 줄, 정한 순서). openingAmount = 개시 전 누계
+      // 교구보고 내역 줄 (수입 줄 → 지출 줄, 정한 순서). openingAmount = 개시 전 누계
       items: items.results.filter((i) => i.account_id === a.id)
         .map((i) => ({ id: i.id, direction: i.direction, name: i.name, openingAmount: i.opening_amount, txCount: i.tx_count })),
     })),
@@ -170,7 +170,7 @@ export async function setAccountDivider({ request, env, actor, params }) {
 }
 
 /**
- * PUT /api/accounts/:id/items { carryIn, items: [{ id?, direction, name, openingAmount }] } : 그 통장의 월말결산서 내역 줄을 통째로 바꾼다.
+ * PUT /api/accounts/:id/items { carryIn, items: [{ id?, direction, name, openingAmount }] } : 그 통장의 교구보고 내역 줄을 통째로 바꾼다.
  * carryIn = 개시한 해의 전년도 이월금 (빈 값이면 적지 않음), openingAmount = 개시 전 누계.
  * 보낸 순서가 결산서 순서. id 가 있는 줄은 이름 · 순서만 바뀌고(고른 거래는 그대로), 빠진 줄은 지운다(그 줄을 고른 거래는 다시 짐작).
  */

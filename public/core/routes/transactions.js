@@ -26,7 +26,7 @@ function normalInput(body) {
     accountId: parseId(body?.accountId, '통장'),
     // 과목은 화면에서 고르지 않는다 (통장이 과목 역할). 없으면 checkNormal 이 기본 과목을 채운다
     subjectId: body?.subjectId ? parseId(body.subjectId, '예산과목') : null,
-    // 월말결산서 내역 줄 (그 통장 · 같은 수입/지출의 줄). 없으면 결산서가 내용으로 짐작
+    // 교구보고 내역 줄 (그 통장 · 같은 수입/지출의 줄). 없으면 결산서가 내용으로 짐작
     itemId: body?.itemId ? parseId(body.itemId, '내역') : null,
     // 비품대장에도 올리기 (비품 과목 지출일 때만 들어간다)
     equipment: body?.equipment ? linkedInput(body.equipment) : null,
@@ -273,7 +273,7 @@ export async function setPayer({ request, env, actor, params }) {
 }
 
 /**
- * PUT /api/transactions/:id/item {itemId} : 월말결산서 내역 줄만 고치기. 마감한 날도 된다 (금액·통장·날짜는 그대로).
+ * PUT /api/transactions/:id/item {itemId} : 교구보고 내역 줄만 고치기. 마감한 날도 된다 (금액·통장·날짜는 그대로).
  * itemId 가 비면 고른 것을 지운다 (결산서가 내용으로 짐작). 이체도 통장 쪽마다 고를 수 있다.
  */
 export async function setItem({ request, env, actor, params }) {

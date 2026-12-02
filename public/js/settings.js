@@ -25,7 +25,6 @@ let { scope, tab } = settingsPlace();
 let editing = null;       // 수정 중인 행: 'account:3', 'subject:7'
 let approvalDraft = null; // 결재란 편집 중 값 { 서류: [직함] }
 let scheduleDraft = null; // 요일별 기본 미사 편집 중 값
-let itemsDraft = null;    // 결산서 내역 줄 편집 중 값 { accountId, carryIn, IN: [{ id, name, opening }], OUT: [...] }
 
 async function reload() {
   settings = await api('/api/settings');
@@ -39,7 +38,7 @@ function render() {
   subtabs.hidden = !scope || list.length < 2;
   subtabs.innerHTML = scope ? list.map(([k, label]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'active' : ''}">${label}</button>`).join('') : '';
   ({ parish: renderParish, accounts: renderAccounts, subjects: renderSubjects, 'approval-main': () => renderApproval(REPORT_DOCS), 'approval-daily': () => renderApproval(['journal']), 'equipment-subjects': renderEquipmentSubjects, journal: renderJournalTab, budget: renderBudgetTab, backup: renderBackup, members: renderMembers, account: renderAccount })[tab]();
-  panel.querySelectorAll('input[name="openingBalance"], input[name="opening"], input[name="carryIn"]').forEach(bindAmountInput);
+  panel.querySelectorAll('input[name="openingBalance"]').forEach(bindAmountInput);
   panel.querySelector('[autofocus]')?.focus();
 }
 
@@ -71,10 +70,10 @@ function renderAccounts() {
       <h3>${FUND_LABEL[fund]}</h3>
       <table class="grid edit">
         <thead><tr><th class="order">순서</th><th class="kind">종류</th><th>통장명</th><th>은행</th><th>계좌번호</th>
-          <th class="num">초기잔액(원)</th><th class="status">상태</th><th class="divider" title="결산서 통장 표에서 이 통장 아래에 굵은 실선">아래 굵은 선</th><th class="items" title="월말결산서(교구 특별회계 결산서)에 나오는 내역 줄">결산서 내역</th><th class="actions"></th></tr></thead>
+          <th class="num">초기잔액(원)</th><th class="status">상태</th><th class="divider" title="결산서 통장 표에서 이 통장 아래에 굵은 실선">아래 굵은 선</th><th class="actions"></th></tr></thead>
         <tbody>
           ${list.map((a, i) => (editing === `account:${a.id}` ? accountEditRow(a) : accountViewRow(a, i, list.length))).join('')
-            || '<tr><td colspan="10" class="muted">등록된 통장이 없습니다.</td></tr>'}
+            || '<tr><td colspan="9" class="muted">등록된 통장이 없습니다.</td></tr>'}
         </tbody>
         <tfoot>
           <tr data-form="account-new" data-fund="${fund}">
@@ -86,101 +85,14 @@ function renderAccounts() {
             <td><input name="openingBalance" placeholder="0" ${openingLocked ? 'disabled title="마감 후 새 통장은 0원으로 시작합니다"' : ''}></td>
             <td></td>
             <td></td>
-            <td></td>
             <td><button type="button" data-action="account-add" data-fund="${fund}">추가</button></td>
           </tr>
         </tfoot>
-      </table>
-      ${itemsDraft && list.some((a) => a.id === itemsDraft.accountId) ? itemsEditorHtml() : ''}`;
+      </table>`;
     }).join('')}
     <p class="help">거래가 있는 통장은 삭제할 수 없습니다. 더 이상 쓰지 않는 통장은 [수정]에서 "사용"을 해제하세요.</p>
-    <p class="help">'결산서 내역'은 월말결산서(교구 특별회계 결산서 양식)의 내역 줄입니다. [고치기]에서 통장마다 줄을 정하면, 거래를 입력할 때 줄을 고르고 결산서에는 정한 줄이 늘 나옵니다.</p>
     <p class="help">'아래 굵은 선'을 체크한 통장은 결산서 통장 표에서 그 아래에 굵은 실선이 그어져 통장이 묶음으로 나뉘어 보입니다.</p>
     <p class="help">💡 통장마다 가계부가 한 권씩 생깁니다. 과목 대신 통장으로 나눕니다 (예: 성소 예치금, 사회복지 예치금).</p>`;
-}
-
-/** 결산서 내역 줄 요약: 수입 줄 / 지출 줄 */
-function itemsSummary(a) {
-  if (!a.items.length) return '<span class="muted small">정하지 않음</span>';
-  const names = (dir) => a.items.filter((i) => i.direction === dir).map((i) => esc(i.name)).join(' · ') || '-';
-  return `<span class="small">수입: ${names('IN')}<br>지출: ${names('OUT')}</span>`;
-}
-
-/** 내역 줄 편집 시작: 정한 줄이 없으면 교구 양식처럼 기본 줄을 채워 둔다 */
-function startItems(a) {
-  const rows = (dir) => a.items.filter((i) => i.direction === dir)
-    .map((i) => ({ id: i.id, name: i.name, opening: i.openingAmount ? formatWon(i.openingAmount) : '' }));
-  const blank = (name) => ({ id: null, name, opening: '' });
-  itemsDraft = {
-    accountId: a.id,
-    carryIn: a.carryIn == null ? '' : formatWon(a.carryIn),
-    IN: a.items.length ? rows('IN') : [blank(a.name.replace(/\s*(통장|예치금|계좌)$/, '')), blank('수입이자'), blank('기타')],
-    OUT: a.items.length ? rows('OUT') : [blank(''), blank('기타')],
-  };
-}
-
-/** 화면에 적힌 값을 itemsDraft 로 읽어 온다 */
-function readItems() {
-  const box = panel.querySelector('.items-editor');
-  if (!box || !itemsDraft) return;
-  itemsDraft.carryIn = field(box, 'carryIn').value;
-  for (const dir of ['IN', 'OUT']) {
-    itemsDraft[dir] = [...box.querySelectorAll(`[data-item-dir="${dir}"]`)].map((row) => ({
-      id: row.dataset.itemId ? Number(row.dataset.itemId) : null,
-      name: field(row, 'name').value,
-      opening: field(row, 'opening').value,
-    }));
-  }
-}
-
-const won = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
-
-/** 확인: 전년도 이월금 + 개시 전 수입 누계 − 개시 전 지출 누계 = 초기잔액 */
-function itemsCheckHtml() {
-  const a = settings.accounts.find((x) => x.id === itemsDraft.accountId);
-  if (itemsDraft.carryIn.trim() === '') {
-    return '<p class="help">전년도 이월금을 비워 두면 개시일 잔액(초기잔액)을 전년도 이월금으로 보고, 개시 전 누계는 쓰지 않습니다.</p>';
-  }
-  const named = (dir) => itemsDraft[dir].filter((x) => x.name.trim());
-  const sumOf = (dir) => named(dir).reduce((n, x) => n + won(x.opening), 0);
-  const total = won(itemsDraft.carryIn) + sumOf('IN') - sumOf('OUT');
-  const ok = total === a.openingBalance;
-  return `<p class="${ok ? 'help' : 'error'}">확인: 전년도 이월금 + 개시 전 수입 누계 − 개시 전 지출 누계 = <b>${formatWon(total)}원</b>
-    ${ok ? `✔ 초기잔액(${formatWon(a.openingBalance)}원)과 같습니다.`
-    : `⚠ 초기잔액 ${formatWon(a.openingBalance)}원과 ${formatWon(Math.abs(total - a.openingBalance))}원 다릅니다. 금액을 확인하세요.`}</p>`;
-}
-
-function itemsEditorHtml() {
-  const a = settings.accounts.find((x) => x.id === itemsDraft.accountId);
-  const startYear = Number(settings.parish.startDate.slice(0, 4));
-  const rows = (dir) => itemsDraft[dir].map((x, i) => `
-    <tr data-item-dir="${dir}" data-item-id="${x.id ?? ''}">
-      <td class="order"><button type="button" class="secondary small" data-action="items-up" data-dir="${dir}" data-i="${i}" ${i ? '' : 'disabled'} aria-label="위로">▲</button></td>
-      <td><input name="name" maxlength="30" value="${esc(x.name)}" placeholder="줄 이름"></td>
-      <td><input name="opening" value="${esc(x.opening)}" placeholder="0"></td>
-      <td><button type="button" class="danger small" data-action="items-remove" data-dir="${dir}" data-i="${i}">빼기</button></td>
-    </tr>`).join('');
-  const table = (dir, label) => `
-    <table class="grid edit items-table">
-      <thead><tr><th class="order"></th><th>${label} 내역 줄</th>
-        <th class="num" title="${startYear}년 1월 1일부터 운영 개시일 전날까지 이 줄에 쌓인 금액">개시 전 누계(원)</th><th></th></tr></thead>
-      <tbody>${rows(dir)}</tbody>
-      <tfoot><tr><td></td><td colspan="3"><button type="button" class="secondary small" data-action="items-add" data-dir="${dir}">+ ${label} 줄 추가</button></td></tr></tfoot>
-    </table>`;
-  return `
-    <div class="items-editor">
-      <h4>'${esc(a.name)}' 결산서 내역</h4>
-      <p class="help">월말결산서에 이 순서대로 나옵니다. 전년도 이월금 · 수입계 · 지출계 · 잔액 줄은 따로 있어 적지 않습니다.
-        거래를 입력할 때 이 줄 중 하나를 고르고, 거래 '내용'은 결산서 비고에 들어갑니다. 이름을 지운 줄은 저장할 때 빠집니다.</p>
-      <label class="carry">전년도 이월금 (${startYear - 1}년 12월 잔액, 원) <input name="carryIn" value="${esc(itemsDraft.carryIn)}" placeholder="비워 두면 초기잔액"></label>
-      <p class="help">본당살림을 ${startYear}년 중간(${esc(settings.parish.startDate)})부터 썼다면, ${startYear}년 결산서가 맞도록 전년도 이월금과
-        줄마다 <b>개시 전 누계</b>(${startYear}년 1월 1일 ~ 개시 전날)를 한 번 적어 주세요. 예전 결산서의 '누계' 칸 금액입니다.
-        ${startYear + 1}년부터는 장부에서 저절로 계산됩니다.</p>
-      <div class="items-cols">${table('IN', '수입')}${table('OUT', '지출')}</div>
-      <div id="items-check">${itemsCheckHtml()}</div>
-      <button type="button" data-action="items-save">저장</button>
-      <button type="button" class="secondary" data-action="items-cancel">취소</button>
-    </div>`;
 }
 
 /** 통장 / 현금 고르기. 현금이면 은행·계좌번호 칸을 막는다 (아래 change 이벤트) */
@@ -198,8 +110,6 @@ function accountViewRow(a, i, count) {
       <td class="num">${formatWon(a.openingBalance)}</td>
       <td class="status">${a.isActive ? '사용' : '<span class="muted">사용중지</span>'}</td>
       <td class="divider"><input type="checkbox" data-divider="${a.id}" ${a.dividerAfter ? 'checked' : ''} aria-label="${esc(a.name)} 아래 굵은 선"></td>
-      <td class="items">${itemsSummary(a)}
-        <button type="button" class="link-btn" data-action="items-edit" data-id="${a.id}">고치기</button></td>
       <td class="actions">
         <button type="button" class="secondary small" data-action="edit" data-key="account:${a.id}">수정</button>
         ${deleteControl(accountDeleteBlocker(a), `data-action="account-delete" data-id="${a.id}"`)}
@@ -220,7 +130,6 @@ function accountEditRow(a) {
       <td><input name="accountNo" value="${esc(a.accountNo)}" maxlength="40" ${a.isCash ? 'disabled' : ''}></td>
       <td><input name="openingBalance" value="${formatWon(a.openingBalance)}" ${settings.locks.openingBalance ? 'disabled' : ''}></td>
       <td><label class="check"><input type="checkbox" name="isActive" ${a.isActive ? 'checked' : ''}> 사용</label></td>
-      <td></td>
       <td></td>
       <td class="actions">
         <button type="button" class="small" data-action="account-save" data-id="${a.id}">저장</button>
@@ -385,13 +294,6 @@ function renderEquipmentSubjects() {
       || '<p class="muted">지출 과목이 없습니다. ⚙ 회계 설정 → 예산과목에서 추가하세요.</p>'}</div>
     <p class="help">체크하면 바로 저장됩니다. 과목을 더하거나 이름을 바꾸는 것은 ⚙ 회계 설정 → 예산과목에서 합니다.</p>`;
 }
-
-// 결산서 내역: 금액을 적으면 확인 줄을 바로 다시 계산
-panel.addEventListener('input', (e) => {
-  if (!e.target.closest('.items-editor') || !['opening', 'carryIn', 'name'].includes(e.target.name)) return;
-  readItems();
-  panel.querySelector('#items-check').innerHTML = itemsCheckHtml();
-});
 
 // 결산서 통장 표에서 이 통장 아래 굵은 선: 체크하면 바로 저장
 panel.addEventListener('change', async (e) => {
@@ -810,47 +712,6 @@ const actions = {
     const a = settings.accounts.find((x) => x.id === Number(btn.dataset.id));
     if (!confirm(`'${a.name}' 통장을 삭제할까요?`)) return;
     if (await attempt(() => api(`/api/accounts/${a.id}`, { method: 'DELETE' }), '삭제했습니다.')) await reload();
-  },
-  'items-edit': async (btn) => {
-    startItems(settings.accounts.find((x) => x.id === Number(btn.dataset.id)));
-    render();
-    panel.querySelector('.items-editor')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  },
-  'items-cancel': async () => { itemsDraft = null; render(); },
-  'items-add': async (btn) => {
-    readItems();
-    itemsDraft[btn.dataset.dir].push({ id: null, name: '', opening: '' });
-    render();
-    [...panel.querySelectorAll(`[data-item-dir="${btn.dataset.dir}"] input[name="name"]`)].at(-1)?.focus();
-  },
-  'items-remove': async (btn) => {
-    readItems();
-    const list = itemsDraft[btn.dataset.dir];
-    const x = list[Number(btn.dataset.i)];
-    const a = settings.accounts.find((y) => y.id === itemsDraft.accountId);
-    const used = a.items.find((i) => i.id === x.id)?.txCount ?? 0;
-    if (used && !confirm(`'${x.name}' 줄을 고른 거래가 ${used}건 있습니다. 빼면 그 거래들은 내용 글자로 짐작한 줄에 들어갑니다 (저장해야 반영). 뺄까요?`)) return;
-    list.splice(Number(btn.dataset.i), 1);
-    render();
-  },
-  'items-up': async (btn) => {
-    readItems();
-    const list = itemsDraft[btn.dataset.dir];
-    const i = Number(btn.dataset.i);
-    [list[i - 1], list[i]] = [list[i], list[i - 1]];
-    render();
-  },
-  'items-save': async () => {
-    readItems();
-    const body = {
-      carryIn: itemsDraft.carryIn.trim() === '' ? null : itemsDraft.carryIn,
-      items: ['IN', 'OUT'].flatMap((dir) => itemsDraft[dir].filter((x) => x.name.trim())
-        .map((x) => ({ id: x.id, direction: dir, name: x.name.trim(), openingAmount: x.opening || 0 }))),
-    };
-    if (await attempt(() => api(`/api/accounts/${itemsDraft.accountId}/items`, { method: 'PUT', body }), '결산서 내역을 저장했습니다.')) {
-      itemsDraft = null;
-      await reload();
-    }
   },
   'account-move': async (btn) => {
     const a = settings.accounts.find((x) => x.id === Number(btn.dataset.id));

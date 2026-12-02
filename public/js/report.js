@@ -11,6 +11,7 @@ import { formatWon, sumAmounts } from './shared/money.js';
 import { addDays, formatDateTimeKST, formatKoreanDate, todayKST } from './shared/dates.js';
 import { downloadXlsx, paperSheet } from './excel.js';
 import { itemFor, itemsOf } from './shared/items.js';
+import { editAccountItems } from './items-editor.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -184,6 +185,8 @@ const mm = (n) => (n * 96) / 25.4;
 
 function fillPage() {
   if (isYearToDate(type)) return; // 월말결산서 · 교구보고는 따로 나눈다
+  // 총계정원장은 통장마다 표가 따로라, 빈 줄을 넣으면 마지막 통장 표만 길어져 이상해 보인다 → 넣지 않는다
+  if (type === 'gl') return;
   const art = $('paper').querySelector('article.report');
   if (!art) return;
   measured(() => (type === 'week' ? scaleToPage(art, { shrink: true }) : fillRows(art)));
@@ -202,7 +205,7 @@ function measured(fn, paper = $('paper')) {
 }
 
 /**
- * 빈 줄로 채우기 (금전출납부 · 총계정원장 · 봉헌자 목록): 마지막 표에 빈 줄을 넣어 마지막 장 끝까지 (합계 줄은 맨 아래).
+ * 빈 줄로 채우기 (금전출납부 · 봉헌자 목록): 마지막 표에 빈 줄을 넣어 마지막 장 끝까지 (합계 줄은 맨 아래).
  * 여러 장이면 장마다 되풀이되는 머리줄과 장 끝에서 못 들어가는 한 줄만큼을 빼고 센다.
  */
 function fillRows(art) {
@@ -285,9 +288,9 @@ function sheetLines(a, monthStart) {
   for (const t of a.rows) {
     const name = t.kind === 'TRANSFER' ? (t.direction === 'IN' ? '이체 받음' : '이체 보냄') : (t.memo ?? '').trim() || '기타';
     const k = `${t.direction}:${name}`;
-    const line = map.get(k) ?? { name, side: t.direction, p: 0, m: 0 };
+    const line = map.get(k) ?? { name, side: t.direction, p: 0, m: 0, ts: [] };
     if (t.date < monthStart) line.p = sumAmounts([line.p, t.amount]);
-    else line.m = sumAmounts([line.m, t.amount]);
+    else { line.m = sumAmounts([line.m, t.amount]); line.ts.push(t); }
     map.set(k, line);
   }
   return [...map.values()].sort((x, y) => (y.p + y.m) - (x.p + x.m) || x.name.localeCompare(y.name, 'ko'));
@@ -297,6 +300,28 @@ function sheetLines(a, monthStart) {
 const fx = (f) => (f ? ` data-f="${f}"` : '');
 const wonCell = (n, f) => (n ? `<td class="amt"${fx(f)}>${formatWon(n)}</td>` : `<td class="amt nil"${fx(f)}>·</td>`);
 const ADD2 = '={c-2}+{c-1}'; // 누계 = 전월누계 + 금월액
+
+/**
+ * 월말결산서 비고에 저절로 넣는 글: 이번 달 그 줄의 입출금 — 날짜 · 봉헌자 (이체는 상대 통장).
+ * 예) "11.3 홍길동, 11.10 김철수 외 2건". 같은 날 같은 사람은 한 번만. 칸에 들어가게 30자 남짓에서 끊고 "외 n건".
+ */
+function monthAutoNote(ts) {
+  const parts = [];
+  for (const t of ts) {
+    const who = t.kind === 'TRANSFER' ? `${t.direction === 'OUT' ? '→' : '←'} ${t.counterpartName ?? ''}` : (t.payer ?? '').trim();
+    const text = `${Number(t.date.slice(5, 7))}.${Number(t.date.slice(8, 10))}${who ? ` ${who}` : ''}`;
+    if (!parts.includes(text)) parts.push(text);
+  }
+  let out = '';
+  for (let i = 0; i < parts.length; i++) {
+    const next = out ? `${out}, ${parts[i]}` : parts[i];
+    const rest = parts.length - i - 1;
+    if (out && next.length > 30) return `${out} 외 ${parts.length - i}건`;
+    out = next;
+    if (!rest) break;
+  }
+  return out.slice(0, 60);
+}
 
 function sheetSection(a, month, notes) {
   const monthStart = `${month}-01`;
@@ -308,11 +333,12 @@ function sheetSection(a, month, notes) {
   const iM = tot(inc, 'm');
   const [eP, eM] = [tot(exp, 'p'), tot(exp, 'm')];
   if (sumAmounts([iP, iM, -eP, -eM]) !== a.end) throw new Error(`통장 ${a.name}: 결산서 합계와 잔액이 맞지 않습니다.`);
-  const note = (key) => `<td class="memo"><input class="note" data-acc="${a.id}" data-key="${esc(key)}" maxlength="60"
-    value="${esc(notes.get(`${a.id}|${key}`) ?? '')}" aria-label="비고"></td>`;
+  // auto: 저절로 넣는 글 (고쳐 적고 저장하면 그 글이 남는다)
+  const note = (key, auto = '') => `<td class="memo"><input class="note" data-acc="${a.id}" data-key="${esc(key)}" maxlength="60"
+    data-auto="${esc(auto)}" value="${esc(notes.get(`${a.id}|${key}`) ?? auto)}" aria-label="비고"></td>`;
   const fixed = (text) => `<td class="memo fixed">${text}</td>`;
   const row = (x, first, label, n) => `<tr>${first ? `<td class="grp" rowspan="${n}">${label}</td>` : ''}
-      <td class="item">${esc(x.name)}</td>${wonCell(x.p)}${wonCell(x.m)}${wonCell(sumAmounts([x.p, x.m]), ADD2)}${note(`${x.side}:${x.name}`)}</tr>`;
+      <td class="item">${esc(x.name)}</td>${wonCell(x.p)}${wonCell(x.m)}${wonCell(sumAmounts([x.p, x.m]), ADD2)}${note(`${x.side}:${x.name}`, monthAutoNote(x.ts))}</tr>`;
   // 수입계 · 지출계: 위 내역 줄(up 줄)의 합, 잔액이 찾을 수 있게 data-k
   const sumRow = (first, label, n, title, p, m, key, up, k) => `<tr class="sum" data-k="${k}">${first ? `<td class="grp" rowspan="${n}">${label}</td>` : ''}
       <td class="item">${title}</td>${wonCell(p, up && `=SUM({up:${up}})`)}${wonCell(m, up && `=SUM({up:${up}})`)}${wonCell(sumAmounts([p, m]), ADD2)}${note(key)}</tr>`;
@@ -345,7 +371,7 @@ function renderMonthSheet() {
     ? '<span class="pill closed">마감 완료</span> <span class="muted">이 달까지 모든 날이 마감되었습니다.</span>'
     : `<span class="pill open">미마감 포함</span> <span class="muted">마감되지 않은 날이 있어 가결산으로 출력됩니다.
         (마지막 마감일: ${r.closedThrough ? formatKoreanDate(r.closedThrough) : '없음'})</span>`)
-    + ' <span class="muted">· 노란 칸(비고)은 적고 [비고 저장]을 누르세요.</span>';
+    + ' <span class="muted">· 노란 칸(비고)에는 이 달 입출금의 날짜 · 봉헌자가 들어가 있습니다. 고쳐 적고 [비고 저장]을 누르세요.</span>';
   const order = (a) => { const i = accountOrder.indexOf(a.id); return i < 0 ? 1e9 : i; };
   const list = [...fundAccounts(r)].sort((p, q) => order(p) - order(q));
   pickList = list;
@@ -449,7 +475,7 @@ function fitMonthSheet() {
 }
 
 // ---------------------------------------------------------------- 교구보고 (교구 특별회계 결산서 Excel 양식 그대로)
-// 통장마다 정해 둔 내역 줄 (성당 설정 → 통장 → 결산서 내역), 거래 내용은 비고. 비고 열쇠는 'D:' 로 월말결산서와 따로.
+// 통장마다 정해 둔 내역 줄 (교구보고의 [내역 고치기]), 거래 내용은 비고. 비고 열쇠는 'D:' 로 월말결산서와 따로.
 let openingMismatch = []; // 개시 전 누계가 초기잔액과 맞지 않는 통장 (위에 알림)
 
 /** 개시한 해이고 전년도 이월금을 적어 두었으면 개시 전 누계를 쓴다 */
@@ -532,7 +558,7 @@ function dioSection(a, month, notes) {
   const expGrp = `<td class="grp" rowspan="${s.exp.length + 1}">지출</td>`;
   return `
       <div class="dio-sec">
-        <h2>&lt;${esc(s.name)}&gt;</h2>
+        <h2>&lt;${esc(s.name)}&gt; <button type="button" class="secondary small no-print items-edit" data-items-edit="${a.id}">내역 고치기</button></h2>
         <table class="dio-table">
           <colgroup><col style="width:9.2%"><col style="width:19.1%"><col style="width:16.6%"><col style="width:16.6%"><col style="width:16.6%"><col></colgroup>
           <thead><tr><th>구분</th><th>내 역</th><th>전월누계</th><th>금 월 액</th><th>누 계</th><th>비 고</th></tr></thead>
@@ -557,7 +583,7 @@ function renderDiocese() {
     ? '<span class="pill closed">마감 완료</span> <span class="muted">이 달까지 모든 날이 마감되었습니다.</span>'
     : `<span class="pill open">미마감 포함</span> <span class="muted">마감되지 않은 날이 있어 가결산으로 출력됩니다.
         (마지막 마감일: ${r.closedThrough ? formatKoreanDate(r.closedThrough) : '없음'})</span>`)
-    + ' <span class="muted">· 노란 칸(비고)은 적고 [비고 저장]을 누르세요.</span>';
+    + ' <span class="muted">· 노란 칸(비고)에는 거래 내용이 들어가 있습니다. 고쳐 적고 [비고 저장]을 누르세요.</span>';
   const order = (a) => { const i = accountOrder.indexOf(a.id); return i < 0 ? 1e9 : i; };
   const list = [...fundAccounts(r)].sort((p, q) => order(p) - order(q));
   pickList = list;
@@ -583,7 +609,7 @@ function renderDiocese() {
     </article>`;
   if (openingMismatch.length) {
     $('warning').insertAdjacentHTML('beforeend', `<p class="error">⚠ 전년도 이월금 + 개시 전 수입 누계 − 개시 전 지출 누계가 초기잔액과 맞지 않습니다:
-      ${esc(openingMismatch.join(', '))}. 성당 설정 → 통장 → [결산서 내역]에서 금액을 확인하세요.</p>`);
+      ${esc(openingMismatch.join(', '))}. 통장 이름 옆 [내역 고치기]에서 금액을 확인하세요.</p>`);
   }
   fitDiocese();
 }
@@ -1034,6 +1060,17 @@ $('print').addEventListener('click', () => run((async () => {
   window.print();
 })()));
 $('save-notes').addEventListener('click', () => run(saveNotes()));
+// 교구보고: 통장마다 내역 줄 · 전년도 이월금 · 개시 전 누계 고치기 (창). 저장하면 다시 불러온다 (적던 비고는 먼저 저장)
+$('paper').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-items-edit]');
+  if (!b) return;
+  run((async () => {
+    if (notesDirty) await saveNotes();
+    if (!await editAccountItems(Number(b.dataset.itemsEdit))) return;
+    monthReport = null;
+    await load(type, currentValue());
+  })());
+});
 $('paper').addEventListener('input', (e) => {
   if (!e.target.classList.contains('note')) return;
   notesDirty = true;

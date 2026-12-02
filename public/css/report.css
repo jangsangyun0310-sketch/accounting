@@ -105,6 +105,8 @@ body.report-page { background: #e9ecf0; }
 .dio table.approval-box td { height: 12mm; }
 .dio h2 { margin: var(--ms-gap, 2.5mm) 0 0.6mm; font-size: var(--ms-font, 11pt); font-weight: normal; }
 .dio-sec { break-inside: avoid; }
+.dio h2 .items-edit { margin-left: 3mm; font-family: initial; vertical-align: middle; }
+.items-dialog { max-width: 820px; width: calc(100vw - 32px); }
 .dio-table { width: calc(100% - 0.8mm); table-layout: fixed; border-collapse: collapse; font-size: var(--ms-font, 11pt); border: 2px solid #000; position: relative; z-index: 1; }
 .dio-table th, .dio-table td { border: 1px solid #000; padding: 0 1.4mm; height: var(--ms-row, 5.6mm); line-height: 1.15; vertical-align: middle; font-weight: normal; }
 .dio-table thead th { text-align: center; white-space: pre; border-top: 2px solid #000; border-bottom: 3px double #000; }

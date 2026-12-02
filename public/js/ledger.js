@@ -58,7 +58,7 @@ function payerCell(r) {
 }
 
 /**
- * 월말결산서 내역: 그 통장에 내역 줄을 정해 두었으면 줄을 고르는 칸 (바꾸면 바로 저장, 마감한 날도 된다).
+ * 월말교구보고 내역: 그 통장에 내역 줄을 정해 두었으면 줄을 고르는 칸 (바꾸면 바로 저장, 마감한 날도 된다).
  * 고르지 않은 거래는 내용으로 짐작한 줄이 보이고 '짐작' 표시
  */
 function itemCell(r) {
@@ -67,7 +67,7 @@ function itemCell(r) {
   if (!list.length) return '';
   const now = itemFor(items, r);
   const guessed = !list.some((i) => i.id === r.itemId);
-  return `<div class="item-row">결산서 내역 <select class="item-pick" data-id="${r.id}" aria-label="결산서 내역">
+  return `<div class="item-row">교구보고 내역 <select class="item-pick" data-id="${r.id}" aria-label="교구보고 내역">
     ${list.map((i) => `<option value="${i.id}" ${i.id === now?.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select>
     ${guessed ? '<span class="muted small" title="고르지 않아 내용으로 짐작한 줄입니다. 맞으면 그대로 두어도 됩니다.">짐작</span>' : ''}</div>`;
 }
@@ -264,7 +264,7 @@ $('result').addEventListener('keydown', (e) => {
   }
 });
 
-// 결산서 내역 줄 고르기: 바꾸면 바로 저장
+// 교구보고 내역 줄 고르기: 바꾸면 바로 저장
 $('result').addEventListener('change', async (e) => {
   const sel = e.target.closest('.item-pick');
   if (!sel) return;
@@ -273,7 +273,7 @@ $('result').addEventListener('change', async (e) => {
     await api(`/api/transactions/${row.id}/item`, { method: 'PUT', body: { itemId: Number(sel.value) } });
     row.itemId = Number(sel.value);
     sel.closest('.item-row').outerHTML = itemCell(row);
-    toast('결산서 내역을 고쳤습니다.');
+    toast('교구보고 내역을 고쳤습니다.');
   } catch (err) {
     toast(err.message, 'error');
     sel.closest('.item-row').outerHTML = itemCell(row);

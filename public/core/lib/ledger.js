@@ -46,7 +46,7 @@ export function mapTx(r) {
     memo: r.memo,
     voucherNo: r.voucher_no,
     payer: r.payer ?? '', // 납부자 (특별회계 수입만)
-    itemId: r.item_id ?? null, // 고른 월말결산서 내역 줄 (없으면 결산서가 내용으로 짐작)
+    itemId: r.item_id ?? null, // 고른 교구보고 내역 줄 (없으면 결산서가 내용으로 짐작)
     equipmentNo: r.equipment_no ?? null, // 이 지출로 올린 비품의 관리번호
     status: r.status,
     replacesId: r.replaces_id,
