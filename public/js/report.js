@@ -288,9 +288,9 @@ function sheetLines(a, monthStart) {
   for (const t of a.rows) {
     const name = t.kind === 'TRANSFER' ? (t.direction === 'IN' ? '이체 받음' : '이체 보냄') : (t.memo ?? '').trim() || '기타';
     const k = `${t.direction}:${name}`;
-    const line = map.get(k) ?? { name, side: t.direction, p: 0, m: 0, ts: [] };
+    const line = map.get(k) ?? { name, side: t.direction, p: 0, m: 0 };
     if (t.date < monthStart) line.p = sumAmounts([line.p, t.amount]);
-    else { line.m = sumAmounts([line.m, t.amount]); line.ts.push(t); }
+    else line.m = sumAmounts([line.m, t.amount]);
     map.set(k, line);
   }
   return [...map.values()].sort((x, y) => (y.p + y.m) - (x.p + x.m) || x.name.localeCompare(y.name, 'ko'));
@@ -300,28 +300,6 @@ function sheetLines(a, monthStart) {
 const fx = (f) => (f ? ` data-f="${f}"` : '');
 const wonCell = (n, f) => (n ? `<td class="amt"${fx(f)}>${formatWon(n)}</td>` : `<td class="amt nil"${fx(f)}>·</td>`);
 const ADD2 = '={c-2}+{c-1}'; // 누계 = 전월누계 + 금월액
-
-/**
- * 월말결산서 비고에 저절로 넣는 글: 이번 달 그 줄의 입출금 — 날짜 · 봉헌자 (이체는 상대 통장).
- * 예) "11.3 홍길동, 11.10 김철수 외 2건". 같은 날 같은 사람은 한 번만. 칸에 들어가게 30자 남짓에서 끊고 "외 n건".
- */
-function monthAutoNote(ts) {
-  const parts = [];
-  for (const t of ts) {
-    const who = t.kind === 'TRANSFER' ? `${t.direction === 'OUT' ? '→' : '←'} ${t.counterpartName ?? ''}` : (t.payer ?? '').trim();
-    const text = `${Number(t.date.slice(5, 7))}.${Number(t.date.slice(8, 10))}${who ? ` ${who}` : ''}`;
-    if (!parts.includes(text)) parts.push(text);
-  }
-  let out = '';
-  for (let i = 0; i < parts.length; i++) {
-    const next = out ? `${out}, ${parts[i]}` : parts[i];
-    const rest = parts.length - i - 1;
-    if (out && next.length > 30) return `${out} 외 ${parts.length - i}건`;
-    out = next;
-    if (!rest) break;
-  }
-  return out.slice(0, 60);
-}
 
 function sheetSection(a, month, notes) {
   const monthStart = `${month}-01`;
@@ -338,7 +316,7 @@ function sheetSection(a, month, notes) {
     data-auto="${esc(auto)}" value="${esc(notes.get(`${a.id}|${key}`) ?? auto)}" aria-label="비고"></td>`;
   const fixed = (text) => `<td class="memo fixed">${text}</td>`;
   const row = (x, first, label, n) => `<tr>${first ? `<td class="grp" rowspan="${n}">${label}</td>` : ''}
-      <td class="item">${esc(x.name)}</td>${wonCell(x.p)}${wonCell(x.m)}${wonCell(sumAmounts([x.p, x.m]), ADD2)}${note(`${x.side}:${x.name}`, monthAutoNote(x.ts))}</tr>`;
+      <td class="item">${esc(x.name)}</td>${wonCell(x.p)}${wonCell(x.m)}${wonCell(sumAmounts([x.p, x.m]), ADD2)}${note(`${x.side}:${x.name}`)}</tr>`;
   // 수입계 · 지출계: 위 내역 줄(up 줄)의 합, 잔액이 찾을 수 있게 data-k
   const sumRow = (first, label, n, title, p, m, key, up, k) => `<tr class="sum" data-k="${k}">${first ? `<td class="grp" rowspan="${n}">${label}</td>` : ''}
       <td class="item">${title}</td>${wonCell(p, up && `=SUM({up:${up}})`)}${wonCell(m, up && `=SUM({up:${up}})`)}${wonCell(sumAmounts([p, m]), ADD2)}${note(key)}</tr>`;
@@ -371,7 +349,7 @@ function renderMonthSheet() {
     ? '<span class="pill closed">마감 완료</span> <span class="muted">이 달까지 모든 날이 마감되었습니다.</span>'
     : `<span class="pill open">미마감 포함</span> <span class="muted">마감되지 않은 날이 있어 가결산으로 출력됩니다.
         (마지막 마감일: ${r.closedThrough ? formatKoreanDate(r.closedThrough) : '없음'})</span>`)
-    + ' <span class="muted">· 노란 칸(비고)에는 이 달 입출금의 날짜 · 봉헌자가 들어가 있습니다. 고쳐 적고 [비고 저장]을 누르세요.</span>';
+    + ' <span class="muted">· 노란 칸(비고)은 필요할 때 적고 [비고 저장]을 누르세요.</span>';
   const order = (a) => { const i = accountOrder.indexOf(a.id); return i < 0 ? 1e9 : i; };
   const list = [...fundAccounts(r)].sort((p, q) => order(p) - order(q));
   pickList = list;
