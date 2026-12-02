@@ -7,12 +7,13 @@
 //
 // 양식 모양 시트 (날짜별 사목일지)에 쓰는 것:
 //   칸 { v, st: { bold, size, fill: 'EEF1F5', border: true, h: 'center', v: 'top', wrap: true, shrink: true, color: '888888', strike: true,
-//                 dot: true (숫자 0 은 가운데 점 · 으로 보임) } }
+//                 dot: true (숫자 0 은 가운데 점 · 으로 보임), acct: true (회계 서식: 0 은 -),
+//                 font: '함초롬바탕' (글꼴), borders: { l, r, t, b: 'thin' | 'medium' | 'double' } (변마다 검은 선) } }
 //     (st 가 있으면 값이 없어도 칸을 쓴다 — 병합칸 테두리)
 //   함수 칸 { f: 'SUM(C3:C9)', v: 계산해 둔 값, st } — 파일을 열면 Excel 이 다시 계산한다
 //   page.fitWidth: true 면 A4 폭에 맞춰 인쇄 (높이는 여러 장)
 //   시트 { merges: ['A1:G1'], heights: { 행(0부터): pt }, breaks: [이 행부터 새 장(0부터)],
-//          page: { scale: 100, margins: { top, bottom, left, right } (인치), footer: '&C&P / &N' } (A4 세로),
+//          page: { center: false (가운데 맞춤 끄기), scale: 100, margins: { top, bottom, left, right } (인치), footer: '&C&P / &N' } (A4 세로),
 //          images: [{ data: Uint8Array(JPEG), x, y, cx, cy }] (시트 왼쪽 위에서 EMU) }
 
 const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -64,17 +65,19 @@ function styleBook() {
     id(st, isNum) {
       const key = JSON.stringify([st, isNum]);
       if (keys.has(key)) return keys.get(key);
-      const font = add(fonts, `<font>${st.bold ? '<b/>' : ''}${st.strike ? '<strike/>' : ''}<sz val="${st.size ?? 10}"/>${st.color ? `<color rgb="FF${st.color}"/>` : ''}<name val="맑은 고딕"/><family val="2"/></font>`);
+      const font = add(fonts, `<font>${st.bold ? '<b/>' : ''}${st.strike ? '<strike/>' : ''}<sz val="${st.size ?? 10}"/>${st.color ? `<color rgb="FF${st.color}"/>` : ''}<name val="${escXml(st.font ?? '맑은 고딕')}"/><family val="${st.font ? 1 : 2}"/></font>`);
       const fill = st.fill ? add(fills, `<fill><patternFill patternType="solid"><fgColor rgb="FF${st.fill}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
       const line = '<color rgb="FF666666"/>';
-      const border = st.border ? add(borders, `<border><left style="thin">${line}</left><right style="thin">${line}</right><top style="thin">${line}</top><bottom style="thin">${line}</bottom><diagonal/></border>`) : 0;
+      const side = (tag, style) => (style ? `<${tag} style="${style}"><color rgb="FF000000"/></${tag}>` : `<${tag}/>`);
+      const border = st.borders ? add(borders, `<border>${side('left', st.borders.l)}${side('right', st.borders.r)}${side('top', st.borders.t)}${side('bottom', st.borders.b)}<diagonal/></border>`)
+        : st.border ? add(borders, `<border><left style="thin">${line}</left><right style="thin">${line}</right><top style="thin">${line}</top><bottom style="thin">${line}</bottom><diagonal/></border>`) : 0;
       const align = `<alignment${st.h ? ` horizontal="${st.h}"` : ''} vertical="${st.v ?? 'center'}"${st.wrap ? ' wrapText="1"' : ''}${st.shrink ? ' shrinkToFit="1"' : ''}/>`;
-      const id = xfs.push(`<xf numFmtId="${isNum ? (st.dot ? 165 : 164) : 0}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${align}</xf>`) - 1;
+      const id = xfs.push(`<xf numFmtId="${isNum ? (st.acct ? 166 : st.dot ? 165 : 164) : 0}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${align}</xf>`) - 1;
       keys.set(key, id);
       return id;
     },
     xml: () => `${XML_HEAD}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0"/><numFmt numFmtId="165" formatCode="#,##0;-#,##0;&quot;·&quot;"/></numFmts>
+<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0"/><numFmt numFmtId="165" formatCode="#,##0;-#,##0;&quot;·&quot;"/><numFmt numFmtId="166" formatCode="_-* #,##0_-;-* #,##0_-;_-* &quot;-&quot;_-;_-@_-"/></numFmts>
 <fonts count="${fonts.length}">${fonts.join('')}</fonts>
 <fills count="${fills.length}">${fills.join('')}</fills>
 <borders count="${borders.length}">${borders.join('')}</borders>
@@ -123,7 +126,7 @@ function sheetXml({ rows, widths = [], header = 0, merges = [], heights = {}, br
   let tail = '';
   if (page) {
     const m = { top: 0.75, bottom: 0.6, left: 0.6, right: 0.6, ...page.margins };
-    tail += '<printOptions horizontalCentered="1"/>';
+    if (page.center !== false) tail += '<printOptions horizontalCentered="1"/>';
     tail += `<pageMargins left="${m.left}" right="${m.right}" top="${m.top}" bottom="${m.bottom}" header="0.3" footer="0.3"/>`;
     tail += page.fitWidth
       ? '<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>'

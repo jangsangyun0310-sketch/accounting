@@ -18,6 +18,7 @@ const TYPES = {
   daily: { title: '일일결산서', name: '일일결산서' }, // 마감한 날만
   week: { title: '주간결산서', name: '주간결산서' },
   month: { title: '월말결산서', name: '월말결산서' },
+  diocese: { title: '교구보고', name: '교구보고' }, // 교구 특별회계 결산서 양식
   cashbook: { title: '금전출납부', name: '금전출납부' },
   gl: { title: '총계정원장', name: '총계정원장' },
   donors: { name: '봉헌자 조회' }, // 봉헌자별 1년 내역 (연말정산 준비)
@@ -31,6 +32,7 @@ let notesDirty = false; // 월말결산서 비고를 고치고 아직 저장하�
 // 고르는 단위: 주(주일 날짜) · 달(YYYY-MM) · 해(YYYY)
 const unitOf = (t) => ({ donors: 'year', week: 'week', daily: 'day' }[t] ?? 'month');
 const isMonthly = (t) => unitOf(t) === 'month';
+const isYearToDate = (t) => t === 'month' || t === 'diocese'; // 1월부터 그 달까지 불러오고 비고가 있는 서류
 const currentValue = () => $(unitOf(type)).value;
 const sundayOf = (d) => addDays(d, -new Date(`${d}T00:00:00Z`).getUTCDay());
 const monthEnd = (ym) => addDays(`${addDays(`${ym}-01`, 31).slice(0, 7)}-01`, -1);
@@ -56,13 +58,13 @@ async function load(nextType, value) {
       renderDonors();
     }
   } else {
-    const keyOf = (t, v) => `${t === 'month' ? 'ms' : unitOf(t)}:${v}`;
+    const keyOf = (t, v) => `${isYearToDate(t) ? 'ms' : unitOf(t)}:${v}`;
     const key = keyOf(type, value);
     if (monthReport?.key !== key) {
       const [from, to, doc] = unit === 'day' ? [value, value, 'month'] : unit === 'week' ? [value, addDays(value, 6), 'week']
-        : type === 'month' ? [`${value.slice(0, 4)}-01-01`, monthEnd(value), 'month'] : [`${value}-01`, monthEnd(value), 'month'];
+        : isYearToDate(type) ? [`${value.slice(0, 4)}-01-01`, monthEnd(value), 'month'] : [`${value}-01`, monthEnd(value), 'month'];
       const [r, n] = await Promise.all([api(`/api/reports/accounts?from=${from}&to=${to}&doc=${doc}`),
-        type === 'month' ? api(`/api/reports/month-notes?month=${value}`) : null]);
+        isYearToDate(type) ? api(`/api/reports/month-notes?month=${value}`) : null]);
       monthReport = { ...r, key, notes: n?.notes ?? [] };
       notesDirty = false;
     }
@@ -101,8 +103,9 @@ function fundAccounts(r) {
 }
 
 function render() {
-  $('save-notes').hidden = type !== 'month';
+  $('save-notes').hidden = !isYearToDate(type);
   if (type === 'month') return renderMonthSheet();
+  if (type === 'diocese') return renderDiocese();
   if (type === 'daily') return renderDaily();
   const r = monthReport;
   const closed = r.status === 'CLOSED';
@@ -180,7 +183,7 @@ const SHEET_MM = 236; // 월말결산서: 통장 표가 통째로 다음 장으�
 const mm = (n) => (n * 96) / 25.4;
 
 function fillPage() {
-  if (type === 'month') return; // 월말결산서는 fitMonthSheet
+  if (isYearToDate(type)) return; // 월말결산서 · 교구보고는 따로 나눈다
   const art = $('paper').querySelector('article.report');
   if (!art) return;
   measured(() => (type === 'week' ? scaleToPage(art, { shrink: true }) : fillRows(art)));
@@ -258,70 +261,36 @@ function scaleToPage(art, { shrink = false, minZoom = MIN_ZOOM } = {}) {
 }
 
 // ---------------------------------------------------------------- 월말결산서 (특별회계 결산서 양식)
-// 통장마다: 수입(전년도 이월금 + 내역 줄) → 수입계, 지출(내역 줄) → 지출계, 잔액.
-// 내역 줄 = 성당 설정 → 통장 → [결산서 내역]에서 정한 줄 (거래가 없어도 늘 나옴, 정하지 않았으면 수입 · 수입이자 · 기타 / 지출 · 기타).
-// 거래는 입력할 때 고른 줄로, 고르지 않았으면 내용 글자로 짐작한 줄로 (shared/items.js). 이체도 같다.
-// 비고 = 그 줄에 들어간 거래의 내용 (같은 글자는 한 번, 큰 금액 순). 직접 고쳐 저장하면 그 글이 나온다.
+// 통장마다: 수입(전년도 이월금 + 내용별) → 수입계, 지출(내용별) → 지출계, 잔액.
+// 내역 = 거래의 '내용' (같은 글자끼리 한 줄, 내용이 없으면 기타), 통장끼리 옮긴 돈은 '이체 받음' · '이체 보냄'. 줄은 누계가 큰 순.
 // 전월누계 = 1월 1일부터 지난달 말까지, 금월액 = 이번 달, 누계 = 둘의 합.
-// 해 중간에 시작한 성당: 시작한 해는 설정에 적은 전년도 이월금과 줄마다 개시 전 누계를 전월누계에 더한다.
 
 // 인쇄할 통장: 체크한 순서대로 인쇄 (이 컴퓨터에 기억). 처음에는 모든 통장을 설정 순서대로
-const PRINT_KEY = 'bondang.monthSheetPick';
+const PRINT_KEY = () => (type === 'diocese' ? 'bondang.dioceseSheetPick' : 'bondang.monthSheetPick'); // 서류마다 따로 기억
 /** 인쇄할 통장 id (인쇄 순서) — list 는 지금 있는 통장 (설정 순서) */
 function pickedIds(list) {
   let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(PRINT_KEY)); } catch { /* 저장 불가 환경 */ }
+  try { saved = JSON.parse(localStorage.getItem(PRINT_KEY())); } catch { /* 저장 불가 환경 */ }
   const ids = new Set(list.map((a) => a.id));
   return Array.isArray(saved) ? saved.filter((id) => ids.has(id)) : [...ids];
 }
 function setPicked(ids) {
-  try { localStorage.setItem(PRINT_KEY, JSON.stringify(ids)); } catch { /* 저장 불가 환경 */ }
+  try { localStorage.setItem(PRINT_KEY(), JSON.stringify(ids)); } catch { /* 저장 불가 환경 */ }
 }
 let pickList = []; // 지금 화면의 통장 (설정 순서)
 
-let openingMismatch = []; // 개시 전 누계가 초기잔액과 맞지 않는 통장 (위에 알림)
-
-/** 개시한 해이고 전년도 이월금을 적어 두었으면 개시 전 누계를 쓴다 */
-const usesOpening = (a, month) => a.carryIn != null && monthReport.startDate?.slice(0, 4) === month.slice(0, 4);
-
-/** 거래 내용 (비고용). 내용 없는 이체는 상대 통장 */
-const memoOf = (t) => (t.memo ?? '').trim()
-  || (t.kind === 'TRANSFER' && t.counterpartName ? `${t.counterpartName}${t.direction === 'IN' ? '에서' : '(으)로'} 이체` : '');
-
-/** 비고 자동 글: 내용들을 큰 금액 순으로, 60자 안에서 (넘치면 '외') */
-function autoNote(memos, itemName) {
-  const norm = (x) => x.replace(/\s/g, '');
-  const list = [...memos].filter(([m]) => m && norm(m) !== norm(itemName)).sort((x, y) => y[1] - x[1]).map(([m]) => m);
-  let out = '';
-  for (const [i, m] of list.entries()) {
-    const next = out ? `${out}, ${m}` : m;
-    if (next.length > (i < list.length - 1 ? 57 : 60)) return out ? `${out} 외` : `${m.slice(0, 57)}…`;
-    out = next;
-  }
-  return out;
-}
-
-/**
- * 통장 하나의 내역 줄: [{ name, side: 'IN'|'OUT', p: 전월누계, m: 금월액, auto: 비고 자동 글 }] (정한 순서)
- */
-function sheetLines(a, month) {
-  const monthStart = `${month}-01`;
-  const items = itemsOf(a);
-  const opening = usesOpening(a, month);
-  const lines = items.map((i) => ({ item: i, name: i.name, side: i.direction, p: opening ? i.openingAmount ?? 0 : 0, m: 0, memos: new Map() }));
+/** 통장 하나의 내역 줄: [{ name, side: 'IN'|'OUT', p: 전월누계, m: 금월액 }] (누계 큰 순) */
+function sheetLines(a, monthStart) {
+  const map = new Map();
   for (const t of a.rows) {
-    const it = itemFor(items, t);
-    let line = lines.find((x) => x.item === it);
-    if (!line) { // 그 쪽(수입/지출)에 정한 줄이 없으면 '기타' 줄을 만든다
-      line = lines.find((x) => !x.item.id && x.side === t.direction && x.name === '기타');
-      if (!line) lines.push(line = { item: { id: null, direction: t.direction, name: '기타' }, name: '기타', side: t.direction, p: 0, m: 0, memos: new Map() });
-    }
+    const name = t.kind === 'TRANSFER' ? (t.direction === 'IN' ? '이체 받음' : '이체 보냄') : (t.memo ?? '').trim() || '기타';
+    const k = `${t.direction}:${name}`;
+    const line = map.get(k) ?? { name, side: t.direction, p: 0, m: 0 };
     if (t.date < monthStart) line.p = sumAmounts([line.p, t.amount]);
     else line.m = sumAmounts([line.m, t.amount]);
-    const memo = memoOf(t);
-    if (memo) line.memos.set(memo, sumAmounts([line.memos.get(memo) ?? 0, t.amount]));
+    map.set(k, line);
   }
-  return lines.map((x) => ({ name: x.name, side: x.side, p: x.p, m: x.m, auto: autoNote(x.memos, x.name) }));
+  return [...map.values()].sort((x, y) => (y.p + y.m) - (x.p + x.m) || x.name.localeCompare(y.name, 'ko'));
 }
 
 // f: Excel 함수 틀 (excel.js paperSheet) — 금액을 고치면 합계가 따라 바뀌게
@@ -330,23 +299,20 @@ const wonCell = (n, f) => (n ? `<td class="amt"${fx(f)}>${formatWon(n)}</td>` : 
 const ADD2 = '={c-2}+{c-1}'; // 누계 = 전월누계 + 금월액
 
 function sheetSection(a, month, notes) {
-  const lines = sheetLines(a, month);
-  const carry = usesOpening(a, month) ? a.carryIn : a.prev; // 전년도 이월금
+  const monthStart = `${month}-01`;
+  const lines = sheetLines(a, monthStart);
   const inc = lines.filter((x) => x.side === 'IN');
   const exp = lines.filter((x) => x.side === 'OUT');
   const tot = (xs, k) => sumAmounts(xs.map((x) => x[k]));
-  const iP = sumAmounts([carry, tot(inc, 'p')]);
+  const iP = sumAmounts([a.prev, tot(inc, 'p')]);
   const iM = tot(inc, 'm');
   const [eP, eM] = [tot(exp, 'p'), tot(exp, 'm')];
-  // 개시 전 누계를 적은 통장은 적은 금액이 초기잔액과 맞지 않을 수 있다 → 결산서 잔액은 장부대로, 위에 알림
-  const off = sumAmounts([iP, iM, -eP, -eM, -a.end]);
-  if (off && !usesOpening(a, month)) throw new Error(`통장 ${a.name}: 결산서 합계와 잔액이 맞지 않습니다.`);
-  if (off) openingMismatch.push(`${a.name} (${off > 0 ? '+' : '−'}${formatWon(Math.abs(off))}원)`);
-  const note = (key, auto = '') => `<td class="memo"><input class="note" data-acc="${a.id}" data-key="${esc(key)}" maxlength="60"
-    data-auto="${esc(auto)}" value="${esc(notes.get(`${a.id}|${key}`) ?? auto)}" aria-label="비고"></td>`;
+  if (sumAmounts([iP, iM, -eP, -eM]) !== a.end) throw new Error(`통장 ${a.name}: 결산서 합계와 잔액이 맞지 않습니다.`);
+  const note = (key) => `<td class="memo"><input class="note" data-acc="${a.id}" data-key="${esc(key)}" maxlength="60"
+    value="${esc(notes.get(`${a.id}|${key}`) ?? '')}" aria-label="비고"></td>`;
   const fixed = (text) => `<td class="memo fixed">${text}</td>`;
   const row = (x, first, label, n) => `<tr>${first ? `<td class="grp" rowspan="${n}">${label}</td>` : ''}
-      <td class="item">${esc(x.name)}</td>${wonCell(x.p)}${wonCell(x.m)}${wonCell(sumAmounts([x.p, x.m]), ADD2)}${note(`${x.side}:${x.name}`, x.auto)}</tr>`;
+      <td class="item">${esc(x.name)}</td>${wonCell(x.p)}${wonCell(x.m)}${wonCell(sumAmounts([x.p, x.m]), ADD2)}${note(`${x.side}:${x.name}`)}</tr>`;
   // 수입계 · 지출계: 위 내역 줄(up 줄)의 합, 잔액이 찾을 수 있게 data-k
   const sumRow = (first, label, n, title, p, m, key, up, k) => `<tr class="sum" data-k="${k}">${first ? `<td class="grp" rowspan="${n}">${label}</td>` : ''}
       <td class="item">${title}</td>${wonCell(p, up && `=SUM({up:${up}})`)}${wonCell(m, up && `=SUM({up:${up}})`)}${wonCell(sumAmounts([p, m]), ADD2)}${note(key)}</tr>`;
@@ -358,13 +324,13 @@ function sheetSection(a, month, notes) {
           <thead><tr><th>구분</th><th>내 역</th><th>전월누계</th><th>금월액</th><th>누 계</th><th>비 고</th></tr></thead>
           <tbody>
             <tr class="carry"><td class="grp" rowspan="${inc.length + 2}">수입</td><td class="item">전년도 이월금</td>
-              ${wonCell(carry)}<td class="amt nil">·</td>${wonCell(carry, ADD2)}${fixed('전년도 12월 잔액')}</tr>
+              ${wonCell(a.prev)}<td class="amt nil">·</td>${wonCell(a.prev, ADD2)}${fixed('전년도 12월 잔액')}</tr>
             ${inc.map((x) => row(x, false)).join('')}
             ${sumRow(false, '', 0, '수 입 계', iP, iM, 'IN_SUM', inc.length + 1, 'in')}
             ${exp.map((x, i) => row(x, i === 0, '지출', exp.length + 1)).join('')}
             ${sumRow(!exp.length, '지출', 1, '지 출 계', eP, eM, 'OUT_SUM', exp.length, 'out')}
             <tr class="bal"><td colspan="2" class="item">잔 액</td>${wonCell(sumAmounts([iP, -eP]), '={row:in}-{row:out}')}${wonCell(sumAmounts([iM, -eM]), '={row:in}-{row:out}')}
-              ${wonCell(sumAmounts([iP, iM, -eP, -eM]), ADD2)}${fixed('차년도 이월금')}</tr>
+              ${wonCell(a.end, ADD2)}${fixed('차년도 이월금')}</tr>
           </tbody>
         </table>
       </div>`;
@@ -383,17 +349,11 @@ function renderMonthSheet() {
   const order = (a) => { const i = accountOrder.indexOf(a.id); return i < 0 ? 1e9 : i; };
   const list = [...fundAccounts(r)].sort((p, q) => order(p) - order(q));
   pickList = list;
-  const picked = pickedIds(list);
-  const no = (id) => picked.indexOf(id) + 1; // 몇 번째로 인쇄되는지
-  $('warning').innerHTML = `<div class="ms-pick">인쇄할 통장:
-    ${list.map((a) => `<label><input type="checkbox" data-pick="${a.id}" ${no(a.id) ? 'checked' : ''}> ${esc(a.name)}<span class="pick-no${no(a.id) ? '' : ' off'}">${no(a.id) || ''}</span></label>`).join('')}
-    ${picked.length === list.length
-      ? '<button type="button" class="secondary small" data-pick-all="0">모두 해제</button>'
-      : '<button type="button" class="secondary small" data-pick-all="1">모두 체크</button>'}
-    <span class="muted">· 체크한 순서대로 인쇄됩니다 (번호)</span></div>`;
+  // 통장 고르기는 교구보고에서만. 월말결산서는 모든 통장을 설정 순서대로
+  const picked = list.map((a) => a.id);
+  $('warning').innerHTML = '';
   const notes = new Map(r.notes.map((n) => [`${n.accountId}|${n.key}`, n.note]));
   const shown = picked.map((id) => list.find((a) => a.id === id));
-  openingMismatch = [];
   $('paper').innerHTML = `
     <article class="report ms ${closed ? '' : 'provisional'}">
       ${closed ? '' : '<div class="watermark" aria-hidden="true">가결산</div>'}
@@ -405,12 +365,8 @@ function renderMonthSheet() {
             <tr><th>기 간</th><td>${periodText(`${month}-01`, r.to, false)}</td></tr>
           </table>`, r.approvalSteps, 'month')}
       </div>
-      ${shown.map((a) => sheetSection(a, month, notes)).join('') || '<p class="empty">인쇄할 통장을 고르세요</p>'}
+      ${shown.map((a) => sheetSection(a, month, notes)).join('') || '<p class="empty">특별회계 통장이 없습니다</p>'}
     </article>`;
-  if (openingMismatch.length) {
-    $('warning').insertAdjacentHTML('beforeend', `<p class="error">⚠ 전년도 이월금 + 개시 전 수입 누계 − 개시 전 지출 누계가 초기잔액과 맞지 않습니다:
-      ${esc(openingMismatch.join(', '))}. 성당 설정 → 통장 → [결산서 내역]에서 금액을 확인하세요.</p>`);
-  }
   fitMonthSheet();
 }
 
@@ -492,13 +448,318 @@ function fitMonthSheet() {
   $('paper').style.zoom = zoom;
 }
 
+// ---------------------------------------------------------------- 교구보고 (교구 특별회계 결산서 Excel 양식 그대로)
+// 통장마다 정해 둔 내역 줄 (성당 설정 → 통장 → 결산서 내역), 거래 내용은 비고. 비고 열쇠는 'D:' 로 월말결산서와 따로.
+let openingMismatch = []; // 개시 전 누계가 초기잔액과 맞지 않는 통장 (위에 알림)
+
+/** 개시한 해이고 전년도 이월금을 적어 두었으면 개시 전 누계를 쓴다 */
+const usesOpening = (a, month) => a.carryIn != null && monthReport.startDate?.slice(0, 4) === month.slice(0, 4);
+
+/** 거래 내용 (비고용). 내용 없는 이체는 상대 통장 */
+const memoOf = (t) => (t.memo ?? '').trim()
+  || (t.kind === 'TRANSFER' && t.counterpartName ? `${t.counterpartName}${t.direction === 'IN' ? '에서' : '(으)로'} 이체` : '');
+
+/** 비고 자동 글: 내용들을 큰 금액 순으로, 60자 안에서 (넘치면 '외') */
+function autoNote(memos, itemName) {
+  const norm = (x) => x.replace(/\s/g, '');
+  const list = [...memos].filter(([m]) => m && norm(m) !== norm(itemName)).sort((x, y) => y[1] - x[1]).map(([m]) => m);
+  let out = '';
+  for (const [i, m] of list.entries()) {
+    const next = out ? `${out}, ${m}` : m;
+    if (next.length > (i < list.length - 1 ? 57 : 60)) return out ? `${out} 외` : `${m.slice(0, 57)}…`;
+    out = next;
+  }
+  return out;
+}
+
+/**
+ * 통장 하나의 내역 줄: [{ name, side: 'IN'|'OUT', p: 전월누계, m: 금월액, auto: 비고 자동 글 }] (정한 순서)
+ */
+function dioLines(a, month) {
+  const monthStart = `${month}-01`;
+  const items = itemsOf(a);
+  const opening = usesOpening(a, month);
+  const lines = items.map((i) => ({ item: i, name: i.name, side: i.direction, p: opening ? i.openingAmount ?? 0 : 0, m: 0, memos: new Map() }));
+  for (const t of a.rows) {
+    const it = itemFor(items, t);
+    let line = lines.find((x) => x.item === it);
+    if (!line) { // 그 쪽(수입/지출)에 정한 줄이 없으면 '기타' 줄을 만든다
+      line = lines.find((x) => !x.item.id && x.side === t.direction && x.name === '기타');
+      if (!line) lines.push(line = { item: { id: null, direction: t.direction, name: '기타' }, name: '기타', side: t.direction, p: 0, m: 0, memos: new Map() });
+    }
+    if (t.date < monthStart) line.p = sumAmounts([line.p, t.amount]);
+    else line.m = sumAmounts([line.m, t.amount]);
+    const memo = memoOf(t);
+    if (memo) line.memos.set(memo, sumAmounts([line.memos.get(memo) ?? 0, t.amount]));
+  }
+  return lines.map((x) => ({ name: x.name, side: x.side, p: x.p, m: x.m, auto: autoNote(x.memos, x.name) }));
+}
+
+// 월말결산서 금액 칸: 교구 양식(Excel 회계 서식)처럼 0 은 '-'
+const dioCell = (n) => (n ? `<td class="amt">${formatWon(n)}</td>` : '<td class="amt zero">-</td>');
+
+/** 월말결산서 제목: 교구 양식 그대로 "2026년  6월  특별회계  결산서" */
+const monthTitle = (month) => `${month.slice(0, 4)}년  ${Number(month.slice(5, 7))}월  특별회계  결산서`;
+
+/**
+ * 통장 하나의 결산서 내용 (화면 · 인쇄 · Excel 이 함께 씀)
+ * @returns {{ name, carry, inc, exp, iP, iM, eP, eM }} inc · exp 는 [{ name, side, p, m, key, auto }]
+ */
+function dioModel(a, month) {
+  const lines = dioLines(a, month).map((x) => ({ ...x, key: `${x.side}:${x.name}` }));
+  const carry = usesOpening(a, month) ? a.carryIn : a.prev; // 전년도 이월금
+  const inc = lines.filter((x) => x.side === 'IN');
+  const exp = lines.filter((x) => x.side === 'OUT');
+  const tot = (xs, k) => sumAmounts(xs.map((x) => x[k]));
+  const iP = sumAmounts([carry, tot(inc, 'p')]);
+  const iM = tot(inc, 'm');
+  const [eP, eM] = [tot(exp, 'p'), tot(exp, 'm')];
+  // 개시 전 누계를 적은 통장은 적은 금액이 초기잔액과 맞지 않을 수 있다 → 결산서는 적은 대로, 위에 알림
+  const off = sumAmounts([iP, iM, -eP, -eM, -a.end]);
+  if (off && !usesOpening(a, month)) throw new Error(`통장 ${a.name}: 결산서 합계와 잔액이 맞지 않습니다.`);
+  if (off) openingMismatch.push(`${a.name} (${off > 0 ? '+' : '−'}${formatWon(Math.abs(off))}원)`);
+  return { name: a.name, id: a.id, carry, inc, exp, iP, iM, eP, eM };
+}
+
+/** 표 하나 (교구 양식: 바깥 굵은 선, 머리줄 · 수입계 · 지출계 아래 두 줄, 0 은 -) */
+function dioSection(a, month, notes) {
+  const s = dioModel(a, month);
+  const note = (key, auto = '') => `<td class="memo"><input class="note" data-acc="${a.id}" data-key="D:${esc(key)}" maxlength="60"
+    data-auto="${esc(auto)}" value="${esc(notes.get(`${a.id}|D:${key}`) ?? auto)}" aria-label="비고"></td>`;
+  const fixed = (text) => `<td class="memo fixed">${text}</td>`;
+  const three = (p, m) => `${dioCell(p)}${dioCell(m)}${dioCell(sumAmounts([p, m]))}`;
+  const row = (x, grp = '') => `<tr>${grp}<td class="item">${esc(x.name)}</td>${three(x.p, x.m)}${note(x.key, x.auto)}</tr>`;
+  const expGrp = `<td class="grp" rowspan="${s.exp.length + 1}">지출</td>`;
+  return `
+      <div class="dio-sec">
+        <h2>&lt;${esc(s.name)}&gt;</h2>
+        <table class="dio-table">
+          <colgroup><col style="width:9.2%"><col style="width:19.1%"><col style="width:16.6%"><col style="width:16.6%"><col style="width:16.6%"><col></colgroup>
+          <thead><tr><th>구분</th><th>내 역</th><th>전월누계</th><th>금 월 액</th><th>누 계</th><th>비 고</th></tr></thead>
+          <tbody>
+            <tr><td class="grp" rowspan="${s.inc.length + 2}">수입</td><td class="item">전년도 이월금</td>${three(s.carry, 0)}${fixed('전년도 12월 잔액')}</tr>
+            ${s.inc.map((x) => row(x)).join('')}
+            <tr class="sum"><td class="item">수 입 계</td>${three(s.iP, s.iM)}${note('IN_SUM')}</tr>
+            ${s.exp.map((x, i) => row(x, i === 0 ? expGrp : '')).join('')}
+            <tr class="sum">${s.exp.length ? '' : expGrp}<td class="item">지 출 계</td>${three(s.eP, s.eM)}${note('OUT_SUM')}</tr>
+            <tr class="bal"><td colspan="2" class="item">잔 액</td>${three(sumAmounts([s.iP, -s.eP]), sumAmounts([s.iM, -s.eM]))}${fixed('차년도 이월금')}</tr>
+          </tbody>
+        </table>
+      </div>`;
+}
+
+function renderDiocese() {
+  const r = monthReport;
+  const month = currentValue();
+  const closed = r.status === 'CLOSED';
+  document.title = `교구보고 ${month} - 본당살림`;
+  $('state').innerHTML = (closed
+    ? '<span class="pill closed">마감 완료</span> <span class="muted">이 달까지 모든 날이 마감되었습니다.</span>'
+    : `<span class="pill open">미마감 포함</span> <span class="muted">마감되지 않은 날이 있어 가결산으로 출력됩니다.
+        (마지막 마감일: ${r.closedThrough ? formatKoreanDate(r.closedThrough) : '없음'})</span>`)
+    + ' <span class="muted">· 노란 칸(비고)은 적고 [비고 저장]을 누르세요.</span>';
+  const order = (a) => { const i = accountOrder.indexOf(a.id); return i < 0 ? 1e9 : i; };
+  const list = [...fundAccounts(r)].sort((p, q) => order(p) - order(q));
+  pickList = list;
+  const picked = pickedIds(list);
+  const no = (id) => picked.indexOf(id) + 1; // 몇 번째로 인쇄되는지
+  $('warning').innerHTML = `<div class="ms-pick">인쇄할 통장:
+    ${list.map((a) => `<label><input type="checkbox" data-pick="${a.id}" ${no(a.id) ? 'checked' : ''}> ${esc(a.name)}<span class="pick-no${no(a.id) ? '' : ' off'}">${no(a.id) || ''}</span></label>`).join('')}
+    ${picked.length === list.length
+      ? '<button type="button" class="secondary small" data-pick-all="0">모두 해제</button>'
+      : '<button type="button" class="secondary small" data-pick-all="1">모두 체크</button>'}
+    <span class="muted">· 체크한 순서대로 인쇄됩니다 (번호)</span></div>`;
+  const notes = new Map(r.notes.map((n) => [`${n.accountId}|${n.key}`, n.note]));
+  const shown = picked.map((id) => list.find((a) => a.id === id));
+  openingMismatch = [];
+  // 머리: 가운데 제목 한 줄, 그 아래 오른쪽에 결재란 (교구 양식 그대로 — 성당 · 기간 줄 없음)
+  $('paper').innerHTML = `
+    <article class="report dio ${closed ? '' : 'provisional'}">
+      ${closed ? '' : '<div class="watermark" aria-hidden="true">가결산</div>'}
+      <div class="ms-head-block">
+        ${reportHeadHtml(`<h1 class="dio-title">${esc(monthTitle(month))}${closed ? '' : ' <small>(가결산)</small>'}</h1>`, r.approvalSteps, 'month')}
+      </div>
+      ${shown.map((a) => dioSection(a, month, notes)).join('') || '<p class="empty">인쇄할 통장을 고르세요</p>'}
+    </article>`;
+  if (openingMismatch.length) {
+    $('warning').insertAdjacentHTML('beforeend', `<p class="error">⚠ 전년도 이월금 + 개시 전 수입 누계 − 개시 전 지출 누계가 초기잔액과 맞지 않습니다:
+      ${esc(openingMismatch.join(', '))}. 성당 설정 → 통장 → [결산서 내역]에서 금액을 확인하세요.</p>`);
+  }
+  fitDiocese();
+}
+
+/**
+ * 월말결산서 Excel: 교구 양식 파일과 같은 모양 (칸 너비 · 줄 높이 · 함초롬바탕 · 선 · 0 은 - · 합계는 함수).
+ * 비고는 화면에 적힌 글 그대로. 결재란은 제목 아래 오른쪽 칸들에.
+ */
+function dioceseXlsx() {
+  const month = currentValue();
+  const r = monthReport;
+  const notes = new Map([...$('paper').querySelectorAll('input.note')].map((i) => [`${i.dataset.acc}|${i.dataset.key}`, i.value.trim()]));
+  const list = pickedIds(pickList).map((id) => pickList.find((a) => a.id === id));
+  openingMismatch = [];
+  const FONT = '함초롬바탕';
+  const rows = [];
+  const merges = [];
+  const heights = {};
+  const put = (rr, c, cell) => { (rows[rr] ??= [])[c] = cell; };
+  const st = (o) => ({ font: FONT, size: 11, ...o });
+  // 제목 (A1:F1)
+  put(0, 0, { v: monthTitle(month), st: st({ size: 16, h: 'center' }) });
+  merges.push('A1:F1');
+  heights[0] = 21.75;
+  heights[1] = 8.25;
+  // 결재란: C2:F3 (위 직함 · 아래 서명), 맨 왼쪽 B 는 '결 재'
+  const titles = r.approvalSteps.slice(0, 5);
+  if (titles.length) {
+    const first = 6 - titles.length; // 마지막 칸이 F
+    const box = st({ size: 9, h: 'center', borders: { l: 'thin', r: 'thin', t: 'thin', b: 'thin' } });
+    put(2, first - 1, { v: '결 재', st: { ...box, size: 10, wrap: true } });
+    put(3, first - 1, { v: null, st: box });
+    merges.push(`${String.fromCharCode(64 + first)}3:${String.fromCharCode(64 + first)}4`);
+    titles.forEach((t, k) => {
+      put(2, first + k, { v: t, st: box });
+      put(3, first + k, { v: null, st: box });
+    });
+    heights[2] = 15;
+    heights[3] = 40;
+  }
+  heights[4] = 4.5;
+  let at = 5; // 다음에 쓸 줄 (0부터)
+  const B = (l, rr, t, b) => ({ l, r: rr, t, b });
+  for (const a of list) {
+    const s = dioModel(a, month);
+    // 소제목 <통장> (아래 굵은 선 = 표 윗선)
+    for (let c = 0; c < 6; c++) put(at, c, { v: c ? null : `<${s.name}>`, st: st({ borders: { b: 'medium' } }) });
+    merges.push(`A${at + 1}:F${at + 1}`);
+    heights[at] = 16.5;
+    at++;
+    // 머리줄
+    ['구분', '내   역', '전월누계', '금 월 액', '누    계', '비    고'].forEach((v, c) => put(at, c, {
+      v, st: st({ h: 'center', borders: B(c === 0 ? 'medium' : 'thin', c === 5 ? 'medium' : 'thin', 'medium', 'double') }),
+    }));
+    heights[at] = 18;
+    at++;
+    const body = [];
+    // 한 줄: kind = 'item' | 'sum' | 'bal' (sum · bal 아래 선이 다름), cells = [구분(또는 null), 내역, p, m, 누계함수?, 비고]
+    const line = (label, p, m, memo, kind, f) => body.push({ label, p, m, memo, kind, f });
+    line('전년도 이월금', s.carry, 0, '전년도 12월 잔액', 'item');
+    s.inc.forEach((x) => line(x.name, x.p, x.m, notes.get(`${a.id}|D:${x.key}`) ?? x.auto, 'item'));
+    line('수 입 계', s.iP, s.iM, notes.get(`${a.id}|D:IN_SUM`) ?? '', 'sum', 'in');
+    const expStart = body.length;
+    s.exp.forEach((x) => line(x.name, x.p, x.m, notes.get(`${a.id}|D:${x.key}`) ?? x.auto, 'item'));
+    line('지 출 계', s.eP, s.eM, notes.get(`${a.id}|D:OUT_SUM`) ?? '', 'sum', 'out');
+    line('잔        액', sumAmounts([s.iP, -s.eP]), sumAmounts([s.iM, -s.eM]), '차년도 이월금', 'bal', 'bal');
+    const top = at + 1; // Excel 줄 번호 (1부터) — 표 본문 첫 줄
+    const rowNo = (i) => top + i;
+    const inSum = rowNo(expStart - 1);
+    const outSum = rowNo(body.length - 2);
+    body.forEach((x, i) => {
+      const rr = at + i;
+      const prevSum = i > 0 && body[i - 1].kind === 'sum';
+      const t = prevSum || i === 0 ? 'double' : 'thin'; // 머리줄 · 합계줄 아래는 두 줄
+      const b = x.kind === 'sum' ? 'double' : x.kind === 'bal' ? 'medium' : 'thin';
+      const grpBorders = B('medium', 'thin', t, b);
+      const cellSt = (c, extra = {}) => st({ borders: B(c === 0 ? 'medium' : 'thin', c === 5 ? 'medium' : 'thin', t, b), ...extra });
+      // 구분 칸 (수입 · 지출 · 잔액)
+      if (x.kind === 'bal') {
+        put(rr, 0, { v: x.label, st: cellSt(0, { h: 'center' }) });
+        put(rr, 1, { v: null, st: cellSt(1) });
+        merges.push(`A${rr + 1}:B${rr + 1}`);
+      } else {
+        const label = i === 0 ? '수입' : i === expStart ? '지출' : null;
+        put(rr, 0, { v: label, st: st({ h: 'center', borders: grpBorders }) });
+        put(rr, 1, { v: x.label, st: cellSt(1, { h: 'center' }) });
+      }
+      const num = (c, v, f) => put(rr, c, { v, f, st: cellSt(c, { acct: true }) });
+      const col = (c) => 'ABCDEF'[c];
+      const sumF = (c) => (x.f === 'in' ? `SUM(${col(c)}${top}:${col(c)}${rowNo(i - 1)})`
+        : x.f === 'out' ? `SUM(${col(c)}${rowNo(expStart)}:${col(c)}${rowNo(i - 1)})`
+          : x.f === 'bal' ? `${col(c)}${inSum}-${col(c)}${outSum}` : undefined);
+      num(2, x.p, sumF(2));
+      num(3, x.m, sumF(3));
+      num(4, sumAmounts([x.p, x.m]), `C${rr + 1}+D${rr + 1}`);
+      put(rr, 5, { v: x.memo || null, st: cellSt(5, { size: x.memo && x.memo.length > 14 ? 9 : 11, shrink: true }) });
+      heights[rr] = x.kind === 'item' ? 15.75 : 16.5;
+    });
+    // 구분 칸 합치기: 수입(이월금 ~ 수입계), 지출(첫 지출 ~ 지출계)
+    merges.push(`A${top}:A${inSum}`, `A${rowNo(expStart)}:A${outSum}`);
+    at += body.length;
+    heights[at] = 3; // 표 사이
+    at++;
+  }
+  for (let i = 0; i < at; i++) rows[i] ??= [];
+  return {
+    name: '특별회계 결산서',
+    rows,
+    widths: [6.66, 14.78, 12.66, 12.78, 12.78, 17],
+    merges,
+    heights,
+    page: { fitWidth: true, center: false, margins: { top: 0.4, bottom: 0.4, left: 0.35, right: 0.35 } },
+  };
+}
+
+/**
+ * 장 나누기: 교구 양식 크기(11pt · 줄 5.6mm)로 앞에서부터 한 장에 들어가는 만큼 통장 표를 담는다.
+ * 양식 파일은 위아래 여백이 2mm 라 한 장에 들어가지만 실제 프린터는 그만큼 못 찍으므로,
+ * 조금 줄여서(줄 4.2mm · 9.5pt 까지) 장 수가 줄면 그 크기로 한다. 한 통장의 표는 나누지 않는다. 머리는 첫 장에만.
+ */
+function fitDiocese() {
+  const art = $('paper').querySelector('article.dio');
+  const secs = art ? [...art.querySelectorAll('.dio-sec')] : [];
+  if (!secs.length) return;
+  const zoom = $('paper').style.zoom;
+  $('paper').style.zoom = '';
+  art.classList.add('measuring'); // 인쇄에 안 나오는 버튼은 빼고 잰다
+  const limit = mm(SHEET_MM);
+  const top = (el) => el.getBoundingClientRect().top;
+  const set = (row) => {
+    const k = (5.6 - row) / 1.4; // 0 (양식 크기) ~ 1 (가장 작게: 줄 4.2mm · 9.5pt)
+    art.style.setProperty('--ms-row', `${row.toFixed(1)}mm`);
+    art.style.setProperty('--ms-font', `${(11 - 1.5 * k).toFixed(2)}pt`);
+    art.style.setProperty('--ms-gap', `${(2.5 - 1.3 * k).toFixed(2)}mm`);
+  };
+  const paginate = (row) => {
+    set(row);
+    const head = top(secs[0]) - top(art);
+    const hs = secs.map((sec, i) => (i + 1 < secs.length ? top(secs[i + 1]) : art.getBoundingClientRect().bottom) - top(sec));
+    const groups = [[0, 0]];
+    let used = head;
+    hs.forEach((h, i) => {
+      if (i && used + h > limit) { groups.push([i, i]); used = 0; }
+      groups.at(-1)[1] = i + 1;
+      used += h;
+    });
+    return groups;
+  };
+  let row = 5.6;
+  let groups = paginate(row);
+  for (let r = 5.4; r >= 4.2 - 1e-9 && groups.length > 1; r -= 0.2) {
+    const g = paginate(r);
+    if (g.length < groups.length) { row = r; groups = g; }
+  }
+  groups = paginate(row);
+  const headBlock = art.querySelector('.ms-head-block');
+  groups.forEach(([from, to], n) => {
+    const page = document.createElement('div');
+    page.className = 'ms-page';
+    if (n === 0) page.append(headBlock);
+    secs.slice(from, to).forEach((sec) => page.append(sec));
+    art.append(page);
+  });
+  art.classList.remove('measuring');
+  $('paper').style.zoom = zoom;
+}
+
 /** 비고 저장 (그 달 비고를 통째로) */
 async function saveNotes() {
   const month = currentValue();
   const inputs = [...$('paper').querySelectorAll('input.note')];
   // 화면에 없는(인쇄하지 않는) 통장의 비고는 그대로 둔다
   const shownIds = new Set(inputs.map((i) => Number(i.dataset.acc)));
-  const kept = monthReport.notes.filter((n) => !shownIds.has(n.accountId));
+  // 교구보고 비고는 'D:' 로 시작 — 지금 보는 서류의 비고만 바꾸고 다른 서류 비고는 그대로 둔다
+  const mine = (key) => (type === 'diocese') === key.startsWith('D:');
+  const kept = monthReport.notes.filter((n) => !(shownIds.has(n.accountId) && mine(n.key)));
   // 저절로 들어간 글 그대로면 저장하지 않는다 (거래가 늘면 따라 바뀌게)
   const notes = [...kept, ...inputs.filter((i) => i.value.trim() !== (i.dataset.auto ?? '').trim())
     .map((i) => ({ accountId: Number(i.dataset.acc), key: i.dataset.key, note: i.value.trim() }))
@@ -769,7 +1030,7 @@ $('next').addEventListener('click', () => go(shift(1)));
 $('now').addEventListener('click', () => go(nowValue()));
 // 월말결산서: 저장하지 않은 비고가 있으면 저장하고 인쇄
 $('print').addEventListener('click', () => run((async () => {
-  if (type === 'month' && notesDirty) await saveNotes();
+  if (isYearToDate(type) && notesDirty) await saveNotes();
   window.print();
 })()));
 $('save-notes').addEventListener('click', () => run(saveNotes()));
@@ -782,7 +1043,7 @@ $('paper').addEventListener('input', (e) => {
 function repick(change) {
   const keep = new Map([...$('paper').querySelectorAll('input.note')].map((i) => [`${i.dataset.acc}|${i.dataset.key}`, i.value]));
   setPicked(change(pickedIds(pickList)));
-  renderMonthSheet();
+  render();
   for (const i of $('paper').querySelectorAll('input.note')) {
     const v = keep.get(`${i.dataset.acc}|${i.dataset.key}`);
     if (v != null) i.value = v;
@@ -808,6 +1069,10 @@ $('excel').addEventListener('click', () => {
   if (type === 'donors') {
     // 보고 있는 종이(목록 또는 내역서) + 사람별 합계 · 봉헌 내역 (연말정산용 자료)
     downloadXlsx(`본당살림 봉헌자별 내역 ${donorsReport.year}.xlsx`, [paperSheet($('paper'), '봉헌자 조회'), ...donorsSheets()]);
+    return;
+  }
+  if (type === 'diocese') {
+    downloadXlsx(`본당살림 특별회계 결산서 ${currentValue()}.xlsx`, [monthSheetXlsx()]);
     return;
   }
   const name = `특별회계 ${TYPES[type].name}`;

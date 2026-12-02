@@ -89,6 +89,36 @@ body.report-page { background: #e9ecf0; }
 .ms-table td.memo input:focus { outline: 2px solid var(--accent); background: #fff; }
 .ms-table tr.sum td, .ms-table tr.bal td, .ms-table tr.carry td.item { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 @media print { .ms-table td.memo input { background: none; } }
+/* 교구보고 = 교구 특별회계 결산서 양식 (Excel 파일) 그대로:
+   함초롬바탕 11pt, 가운데 제목 16pt, 그 아래 오른쪽 결재란, <통장> 소제목, 바깥 굵은 선 · 머리줄 · 수입계 · 지출계 아래 두 줄, 0 은 -,
+   굵은 글씨 · 바탕색 없음. 줄 높이는 양식(약 16pt)대로 고정하고 넘치면 다음 장 (report.js fitMonthSheet) */
+.dio { --ms-font-family: "함초롬바탕", "HCR Batang", "함초롬돋움", "바탕", Batang, "Noto Serif KR", serif;
+  font-family: var(--ms-font-family); }
+.dio .r-head { flex-direction: column; align-items: stretch; gap: 1.5mm; margin-bottom: 1mm; }
+.dio .r-head .r-title { width: 100%; }
+.dio .r-head .r-approval, .dio .r-head [data-approval-kind] { align-self: flex-end; }
+.dio h1.dio-title { font-size: 16pt; font-weight: normal; text-align: center; margin: 0; letter-spacing: 0; white-space: pre; }
+.dio h1.dio-title small { font-size: 10pt; color: #b42318; }
+.dio table.approval-box { width: calc(6mm + var(--steps) * 19mm); font-family: var(--ms-font-family); }
+.dio table.approval-box col.vertical { width: 6mm; }
+.dio table.approval-box th { font-size: 9pt; font-weight: normal; background: none; padding: 0.4mm 0.3mm; }
+.dio table.approval-box td { height: 12mm; }
+.dio h2 { margin: var(--ms-gap, 2.5mm) 0 0.6mm; font-size: var(--ms-font, 11pt); font-weight: normal; }
+.dio-sec { break-inside: avoid; }
+.dio-table { width: calc(100% - 0.8mm); table-layout: fixed; border-collapse: collapse; font-size: var(--ms-font, 11pt); border: 2px solid #000; position: relative; z-index: 1; }
+.dio-table th, .dio-table td { border: 1px solid #000; padding: 0 1.4mm; height: var(--ms-row, 5.6mm); line-height: 1.15; vertical-align: middle; font-weight: normal; }
+.dio-table thead th { text-align: center; white-space: pre; border-top: 2px solid #000; border-bottom: 3px double #000; }
+.dio-table tr.sum td { border-bottom: 3px double #000; }
+.dio-table tr.bal td { border-bottom: 2px solid #000; }
+.dio-table td:first-child, .dio-table th:first-child { border-left: 2px solid #000; }
+.dio-table td.memo, .dio-table th:last-child { border-right: 2px solid #000; }
+.dio-table .grp, .dio-table .item { text-align: center; }
+.dio-table td.amt { text-align: right; padding-right: 2mm; white-space: nowrap; }
+.dio-table td.amt.zero { padding-right: 4mm; }
+.dio-table td.memo { padding: 0 0.8mm; }
+.dio-table td.memo input { width: 100%; border: none; border-radius: 0; background: #fffbe6; font: inherit; color: #000; padding: 0 0.6mm; height: auto; min-width: 0; }
+.dio-table td.memo input:focus { outline: 2px solid var(--accent); background: #fff; }
+@media print { .dio-table td.memo input { background: none; } }
 .ms-pick { max-width: 210mm; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 14px; }
 .ms-pick label { display: inline-flex; flex-direction: row; gap: 5px; align-items: center; font-weight: 600; margin: 0; }
 .ms-pick .muted { font-weight: normal; }
