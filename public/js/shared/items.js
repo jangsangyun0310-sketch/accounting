@@ -12,11 +12,12 @@ export const DEFAULT_ITEMS = [
 
 const line = (direction) => (name) => ({ id: null, direction, name });
 /**
- * 본당발전기금 통장의 기본 줄 (교구 특별회계 결산서 양식): 수입은 모두 '본당발전기금'(이자 · 기타도),
- * 내용에 '재산조성비'라고 적은 수입만 재산조성비 (guessItem 이 그렇게 짐작한다. 직접 고른 줄은 그대로).
+ * 본당발전기금 통장의 기본 줄 (교구 특별회계 결산서 양식): 수입은 모두 '본당발전기금'(이자도),
+ * 내용에 '재산조성비'라고 적은 수입만 재산조성비, '성탄나눔' 같은 기타 글자가 있으면 기타
+ * (guessItem 이 그렇게 짐작한다. 직접 고른 줄은 그대로).
  */
 export const DEVELOPMENT_FUND_ITEMS = [
-  ...['재산조성비', '수입이자', '본당발전기금'].map(line('IN')),
+  ...['재산조성비', '수입이자', '본당발전기금', '기타'].map(line('IN')),
   ...['관리비', '기타'].map(line('OUT')),
 ];
 
@@ -43,6 +44,11 @@ export function defaultItemsFor(account) {
 const ETC_WORDS = ['미사예물', '초남이', '이웃돕기']; // 이웃돕기: 불우이웃돕기는 성당 관리 운영비가 아님
 /** 지출 내용에 이 글자가 있으면 '기타' 줄: 2차헌금 중 본당발전 몫은 교구납부가 아니라 본당 특별회계로 (6월 결산서 "본당발전-특별회계") */
 const ETC_OUT_WORDS = ['본당발전'];
+/** 수입 내용에 이 글자가 있으면 '기타' 줄: 성탄나눔후원은 본당발전기금이 아니라 기타 (사용자 2026-12-17) */
+const ETC_IN_WORDS = ['성탄나눔'];
+/** 이 거래 내용이 '기타' 줄로 가는 글자를 품었는지 */
+const etcWordIn = (memo, direction) =>
+  [...ETC_WORDS, ...(direction === 'OUT' ? ETC_OUT_WORDS : ETC_IN_WORDS)].some((w) => memo.includes(w));
 
 /** 내역 줄로 쓸 수 없는 이름 (결산서에 따로 있는 줄) */
 export const RESERVED_ITEM_NAMES = ['전년도이월금', '수입계', '지출계', '잔액'];
@@ -73,6 +79,10 @@ export function guessItem(items, t) {
   const memo = norm(t.memo);
   const fund = t.direction === 'IN' && list.find(isFund);
   if (fund) {
+    if (memo && etcWordIn(memo, t.direction)) {
+      const etc = list.find(isEtc);
+      if (etc) return etc;
+    }
     const named = [...list].sort((a, b) => norm(b.name).length - norm(a.name).length)
       .find((i) => !isFund(i) && !isEtc(i) && !isInterest(i) && memo && memo.includes(norm(i.name)));
     return named ?? fund;
@@ -81,7 +91,7 @@ export function guessItem(items, t) {
     const exact = list.find((i) => norm(i.name) === memo);
     if (exact) return exact;
     // 미사예물 · 초남이성지 는 줄 이름(예: '2차헌금')이 함께 적혀 있어도 기타
-    if ([...ETC_WORDS, ...(t.direction === 'OUT' ? ETC_OUT_WORDS : [])].some((w) => memo.includes(w))) {
+    if (etcWordIn(memo, t.direction)) {
       const etc = list.find(isEtc);
       if (etc) return etc;
     }

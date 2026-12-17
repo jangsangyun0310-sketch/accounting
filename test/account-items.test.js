@@ -166,7 +166,7 @@ test('교구 양식 기본 줄: 2차 헌금 · 성소 후원회비(미사예물�
   assert.equal(names('2차 헌금'), 'IN:2차헌금,IN:수입이자,OUT:교구납부,OUT:기타'); // 2026년 6월말 결산서 그대로
   assert.equal(names('성소 후원회비'), 'IN:회비,IN:수입이자,IN:기타,OUT:교구 납부,OUT:기타');
   assert.equal(names('퇴직적립금'), 'IN:적립금,IN:수입이자,OUT:퇴직금');
-  assert.equal(names('본당 발전 및 성전 보수 기금'), 'IN:재산조성비,IN:수입이자,IN:본당발전기금,OUT:관리비,OUT:기타');
+  assert.equal(names('본당 발전 및 성전 보수 기금'), 'IN:재산조성비,IN:수입이자,IN:본당발전기금,IN:기타,OUT:관리비,OUT:기타');
   const g = (acc, direction, memo) => guessItem(linesOf({ name: acc, items: [] }), { direction, memo }).name;
   assert.equal(g('2차 헌금', 'IN', '자선주일'), '2차헌금');
   assert.equal(g('2차 헌금', 'IN', '본당발전 2차헌금'), '2차헌금');
@@ -197,4 +197,19 @@ test('불우이웃돕기는 관리 운영비가 아니라 기타', async () => {
   assert.equal(guessItem(fund, { direction: 'OUT', memo: '보일러 수리' }).name, '관리비');
   const second = linesOf({ name: '2차 헌금', items: [] });
   assert.equal(guessItem(second, { direction: 'OUT', memo: '이웃돕기 송금' }).name, '기타');
+});
+
+test('성탄나눔후원은 본당발전기금이 아니라 기타 (사용자 2026-12-17)', async () => {
+  const { itemsOf: linesOf } = await import('../public/js/shared/items.js');
+  const fund = linesOf({ name: '본당발전기금', items: [] });
+  const g = (memo) => guessItem(fund, { direction: 'IN', memo }).name;
+  assert.equal(g('성탄나눔후원'), '기타');
+  assert.equal(g('성탄나눔후원(4건)'), '기타');
+  assert.equal(g('성탄 나눔 후원금'), '기타');
+  assert.equal(g('본당발전기금(진성국 결혼)'), '본당발전기금');
+  assert.equal(g('11월 본당발전 2차헌금'), '본당발전기금');
+  assert.equal(g('12월 재산조성비'), '재산조성비');
+  // 예전에 정해 둔 줄에 기타가 없으면 그대로 본당발전기금
+  const old = [{ id: 1, direction: 'IN', name: '본당발전기금' }, { id: 2, direction: 'IN', name: '수입이자' }];
+  assert.equal(guessItem(old, { direction: 'IN', memo: '성탄나눔후원' }).name, '본당발전기금');
 });
