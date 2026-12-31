@@ -181,6 +181,7 @@ function renderDaily() {
 // 가장자리를 더 빼서 약 248mm 까지만 한 장에 든다 (PDF 로 저장은 265mm). 그보다 넉넉히 남긴다
 const PAGE_MM = 238;
 const SHEET_MM = 236; // 월말결산서: 통장 표가 통째로 다음 장으로 밀리므로 더 넉넉히
+const DIO_MM = 259; // 교구보고: 용지에 꽉 차게. 본문 279mm(report.css @page diocese) 중 실제 인쇄 때 17mm 를 못 써서 262mm 까지 한 장
 const mm = (n) => (n * 96) / 25.4;
 
 function fillPage() {
@@ -712,9 +713,9 @@ function dioceseXlsx() {
 }
 
 /**
- * 장 나누기: 교구 양식 크기(11pt · 줄 5.6mm)로 앞에서부터 한 장에 들어가는 만큼 통장 표를 담는다.
- * 양식 파일은 위아래 여백이 2mm 라 한 장에 들어가지만 실제 프린터는 그만큼 못 찍으므로,
- * 조금 줄여서(줄 4.2mm · 9.5pt 까지) 장 수가 줄면 그 크기로 한다. 한 통장의 표는 나누지 않는다. 머리는 첫 장에만.
+ * 장 나누기: 앞에서부터 한 장에 들어가는 만큼 통장 표를 담고, 용지에 꽉 차게 한다 (사용자 2026-12-31).
+ * 줄 높이 4.2 ~ 9mm 가운데 장 수가 가장 적으면서 가장 큰 크기. 글자는 양식 크기 11pt (줄이 5.6mm 보다 낮으면 9.5pt 까지 줄임).
+ * 남는 자리는 표 사이에 고르게 (마지막 장은 한 장뿐일 때만). 한 통장의 표는 나누지 않는다. 머리는 첫 장에만.
  */
 function fitDiocese() {
   const art = $('paper').querySelector('article.dio');
@@ -723,11 +724,11 @@ function fitDiocese() {
   const zoom = $('paper').style.zoom;
   $('paper').style.zoom = '';
   art.classList.add('measuring'); // 인쇄에 안 나오는 버튼은 빼고 잰다
-  const limit = mm(SHEET_MM);
+  const limit = mm(DIO_MM - 2); // 표 사이 간격을 나눌 때 조금 늘어나는 몫을 남긴다
   const top = (el) => el.getBoundingClientRect().top;
   const set = (row) => {
-    const k = (5.6 - row) / 1.4; // 0 (양식 크기) ~ 1 (가장 작게: 줄 4.2mm · 9.5pt)
-    art.style.setProperty('--ms-row', `${row.toFixed(1)}mm`);
+    const k = Math.max(0, (5.6 - row) / 1.4); // 0 (양식 크기부터) ~ 1 (가장 작게: 줄 4.2mm · 9.5pt)
+    art.style.setProperty('--ms-row', `${row.toFixed(2)}mm`);
     art.style.setProperty('--ms-font', `${(11 - 1.5 * k).toFixed(2)}pt`);
     art.style.setProperty('--ms-gap', `${(2.5 - 1.3 * k).toFixed(2)}mm`);
   };
@@ -744,19 +745,24 @@ function fitDiocese() {
     });
     return groups;
   };
-  let row = 5.6;
-  let groups = paginate(row);
-  for (let r = 5.4; r >= 4.2 - 1e-9 && groups.length > 1; r -= 0.2) {
-    const g = paginate(r);
-    if (g.length < groups.length) { row = r; groups = g; }
+  const count = paginate(4.2).length; // 가장 적은 장 수
+  let row = 4.2;
+  let hi = 9;
+  for (let i = 0; i < 8; i++) {
+    const mid = (row + hi) / 2;
+    if (paginate(mid).length <= count) row = mid; else hi = mid;
   }
-  groups = paginate(row);
+  const groups = paginate(row);
   const headBlock = art.querySelector('.ms-head-block');
   groups.forEach(([from, to], n) => {
     const page = document.createElement('div');
     page.className = 'ms-page';
     if (n === 0) page.append(headBlock);
     secs.slice(from, to).forEach((sec) => page.append(sec));
+    if (count === 1 || n < groups.length - 1) {
+      page.classList.add('spread');
+      page.style.minHeight = `${DIO_MM}mm`;
+    }
     art.append(page);
   });
   art.classList.remove('measuring');

@@ -92,6 +92,12 @@ body.report-page { background: #e9ecf0; }
 /* 교구보고 = 교구 특별회계 결산서 양식 (Excel 파일) 그대로:
    함초롬바탕 11pt, 가운데 제목 16pt, 그 아래 오른쪽 결재란, <통장> 소제목, 바깥 굵은 선 · 머리줄 · 수입계 · 지출계 아래 두 줄, 0 은 -,
    굵은 글씨 · 바탕색 없음. 줄 높이는 양식(약 16pt)대로 고정하고 넘치면 다음 장 (report.js fitMonthSheet) */
+@page diocese { /* 용지에 꽉 차게: 교구보고만 위아래 여백을 좁게 (높이는 report.js DIO_MM) */
+  margin: 10mm 15mm 8mm;
+  @bottom-center { vertical-align: top; }
+  @bottom-right { vertical-align: top; }
+}
+.dio { page: diocese; }
 .dio { --ms-font-family: "함초롬바탕", "HCR Batang", "함초롬돋움", "바탕", Batang, "Noto Serif KR", serif;
   font-family: var(--ms-font-family); }
 .dio .r-head { flex-direction: column; align-items: stretch; gap: 1.5mm; margin-bottom: 1mm; }
