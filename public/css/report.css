@@ -112,7 +112,9 @@ body.report-page { background: #e9ecf0; }
 .dio-table thead th { text-align: center; white-space: pre; border-top: 2px solid #000; border-bottom: 3px double #000; }
 .dio-table tr.sum td { border-bottom: 3px double #000; }
 .dio-table tr.bal td { border-bottom: 2px solid #000; }
-.dio-table td:first-child, .dio-table th:first-child { border-left: 2px solid #000; }
+/* 바깥 왼쪽 선만 굵게: 구분 칸이 여러 줄을 합친 칸이라 td:first-child 로 잡으면 내역 칸 왼쪽까지 굵어진다 */
+.dio-table th:first-child, .dio-table td.grp, .dio-table tr.bal td:first-child { border-left: 2px solid #000; }
+.dio-table td.grp { border-bottom: 3px double #000; } /* 수입계 · 지출계 아래 두 줄이 구분 칸까지 이어지게 */
 .dio-table td.memo, .dio-table th:last-child { border-right: 2px solid #000; }
 .dio-table .grp, .dio-table .item { text-align: center; }
 .dio-table td.amt { text-align: right; padding-right: 2mm; white-space: nowrap; }
