@@ -3,7 +3,7 @@
 import { api, esc } from './api.js';
 import { attempt, bindAmountInput } from './ui.js';
 import { formatWon } from './shared/money.js';
-import { defaultItemsFor } from './shared/items.js';
+import { defaultItemsFor, depositsOf } from './shared/items.js';
 
 const won = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
 
@@ -11,6 +11,9 @@ export async function editAccountItems(accountId) {
   const settings = await api('/api/settings');
   const a = settings.accounts.find((x) => x.id === accountId);
   if (!a) return false;
+  // 확인할 초기잔액: 성소 후원회비는 합쳐 보고하는 정기예탁까지
+  const openingBalance = [a, ...depositsOf(a, settings.accounts.filter((x) => x.fundCode === a.fundCode))]
+    .reduce((n, x) => n + x.openingBalance, 0);
   const startYear = Number(settings.parish.startDate.slice(0, 4));
   const rows = (dir) => a.items.filter((i) => i.direction === dir)
     .map((i) => ({ id: i.id, name: i.name, opening: i.openingAmount ? formatWon(i.openingAmount) : '' }));
@@ -47,10 +50,10 @@ export async function editAccountItems(accountId) {
     }
     const sumOf = (dir) => draft[dir].filter((x) => x.name.trim()).reduce((n, x) => n + won(x.opening), 0);
     const total = won(draft.carryIn) + sumOf('IN') - sumOf('OUT');
-    const ok = total === a.openingBalance;
+    const ok = total === openingBalance;
     return `<p class="${ok ? 'help' : 'error'}">확인: 전년도 이월금 + 개시 전 수입 누계 − 개시 전 지출 누계 = <b>${formatWon(total)}원</b>
-      ${ok ? `✔ 초기잔액(${formatWon(a.openingBalance)}원)과 같습니다.`
-      : `⚠ 초기잔액 ${formatWon(a.openingBalance)}원과 ${formatWon(Math.abs(total - a.openingBalance))}원 다릅니다. 금액을 확인하세요.`}</p>`;
+      ${ok ? `✔ 초기잔액(${formatWon(openingBalance)}원)과 같습니다.`
+      : `⚠ 초기잔액 ${formatWon(openingBalance)}원과 ${formatWon(Math.abs(total - openingBalance))}원 다릅니다. 금액을 확인하세요.`}</p>`;
   };
 
   const table = (dir, label) => `

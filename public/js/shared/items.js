@@ -1,5 +1,6 @@
 // 교구보고 내역 줄 (교구 특별회계 결산서 양식): 통장마다 정해 둔 줄에 거래를 넣는다.
 // 화면(거래 입력 · 결산서)과 장부 엔진이 함께 쓴다.
+import { sumAmounts } from './money.js';
 
 /** 내역 줄을 정하지 않은 통장의 기본 줄 (id 없음) */
 export const DEFAULT_ITEMS = [
@@ -61,6 +62,41 @@ const isFund = (i) => norm(i.name).includes('발전기금');
 /** 그 통장의 교구보고 내역 줄: 정해 둔 줄, 없으면 기본 줄 */
 export function itemsOf(account) {
   return account?.items?.length ? account.items : defaultItemsFor(account);
+}
+
+/**
+ * 성소 후원회비에 합쳐 보고할 정기예탁 통장들 (이름에 '성소'와 '예탁'). 교구 양식: 정기예탁으로 관리해도 지출이 아니다.
+ * a 가 성소 후원회비 통장(이름에 '성소', '예탁'은 없음)이 아니면 빈 목록. 그런 통장이 둘이면 앞의 것에만 합친다.
+ */
+export function depositsOf(a, accounts) {
+  const [seongso, deposit] = [(x) => norm(x.name).includes('성소'), (x) => norm(x.name).includes('예탁')];
+  const main = accounts.find((x) => seongso(x) && !deposit(x));
+  return main && main.id === a.id ? accounts.filter((x) => seongso(x) && deposit(x)) : [];
+}
+
+/**
+ * 교구보고용 통장 목록: 성소 후원 정기예탁을 성소 후원회비 통장에 합친다 (이월금 · 거래 · 잔액).
+ * 두 통장끼리 옮긴 돈은 수입 · 지출이 아니므로 뺀다. 내역 줄 · 이름 · 비고는 성소 후원회비 통장 것.
+ */
+export function mergeDeposits(accounts) {
+  const merged = new Set();
+  const list = accounts.map((a) => {
+    const deposits = depositsOf(a, accounts);
+    if (!deposits.length) return a;
+    deposits.forEach((d) => merged.add(d.id));
+    const group = [a, ...deposits];
+    const names = new Set(group.map((x) => x.name));
+    const sum = (k) => sumAmounts(group.map((x) => x[k]));
+    return {
+      ...a,
+      prev: sum('prev'),
+      end: sum('end'),
+      rows: group.flatMap((x) => x.rows)
+        .filter((t) => !(t.kind === 'TRANSFER' && names.has(t.counterpartName)))
+        .sort((x, y) => x.date.localeCompare(y.date) || x.id - y.id),
+    };
+  });
+  return list.filter((a) => !merged.has(a.id));
 }
 
 /**

@@ -213,3 +213,26 @@ test('성탄나눔후원은 본당발전기금이 아니라 기타 (사용자 20
   const old = [{ id: 1, direction: 'IN', name: '본당발전기금' }, { id: 2, direction: 'IN', name: '수입이자' }];
   assert.equal(guessItem(old, { direction: 'IN', memo: '성탄나눔후원' }).name, '본당발전기금');
 });
+
+test('교구보고: 성소 후원 정기예탁은 성소 후원회비에 합침, 둘 사이 이체는 뺌 (사용자 2026-12-31)', async () => {
+  const { mergeDeposits, depositsOf } = await import('../public/js/shared/items.js');
+  const row = (id, date, direction, amount, x = {}) => ({ id, date, kind: 'NORMAL', direction, amount, ...x });
+  const move = (id, direction, counterpartName) => row(id, '2027-03-06', direction, 6000, { kind: 'TRANSFER', counterpartName });
+  const accounts = [
+    { id: 18, name: '성소후원정기예탁', prev: 6000, end: 179, items: [], rows: [row(5, '2027-03-06', 'IN', 179, { memo: '이자' }), move(6, 'OUT', '성소후원회')] },
+    { id: 1, name: '본당발전기금', prev: 10, end: 10, items: [], rows: [] },
+    { id: 24, name: '성소후원회', prev: 1000, end: 7050, items: [{ id: 10 }], carryIn: null, rows: [row(9, '2027-04-01', 'IN', 50), move(7, 'IN', '성소후원정기예탁')] },
+    { id: 19, name: '애령회정기예탁', prev: 3, end: 3, items: [], rows: [] },
+  ];
+  const list = mergeDeposits(accounts);
+  assert.deepEqual(list.map((a) => a.id), [1, 24, 19]); // 다른 정기예탁은 그대로
+  const s = list.find((a) => a.id === 24);
+  assert.equal(s.prev, 7000);
+  assert.equal(s.end, 7229);
+  assert.deepEqual(s.rows.map((t) => t.id), [5, 9]);
+  assert.equal(s.prev + s.rows.reduce((n, t) => n + (t.direction === 'IN' ? t.amount : -t.amount), 0), s.end);
+  assert.equal(accounts[2].prev, 1000); // 원래 자료(월말결산서)는 그대로
+  assert.deepEqual(depositsOf(accounts[2], accounts).map((a) => a.id), [18]);
+  // 성소 후원회비 통장이 없으면 정기예탁은 그대로 나온다
+  assert.deepEqual(mergeDeposits([accounts[0]]).map((a) => a.id), [18]);
+});

@@ -10,7 +10,7 @@ import { initPage, toast, reportHeadHtml } from './ui.js';
 import { formatWon, sumAmounts } from './shared/money.js';
 import { addDays, formatDateTimeKST, formatKoreanDate, todayKST } from './shared/dates.js';
 import { downloadXlsx, paperSheet } from './excel.js';
-import { itemFor, itemsOf } from './shared/items.js';
+import { itemFor, itemsOf, mergeDeposits } from './shared/items.js';
 import { editAccountItems } from './items-editor.js';
 
 const $ = (id) => document.getElementById(id);
@@ -571,7 +571,7 @@ function renderDiocese() {
         (마지막 마감일: ${r.closedThrough ? formatKoreanDate(r.closedThrough) : '없음'})</span>`)
     + ' <span class="muted">· 노란 칸(비고)에는 거래 내용이 들어가 있습니다. 고쳐 적고 [비고 저장]을 누르세요.</span>';
   const order = (a) => { const i = accountOrder.indexOf(a.id); return i < 0 ? 1e9 : i; };
-  const list = [...fundAccounts(r)].sort((p, q) => order(p) - order(q));
+  const list = mergeDeposits(fundAccounts(r)).sort((p, q) => order(p) - order(q));
   pickList = list;
   const picked = pickedIds(list);
   const no = (id) => picked.indexOf(id) + 1; // 몇 번째로 인쇄되는지
