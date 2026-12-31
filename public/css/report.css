@@ -105,10 +105,10 @@ body.report-page { background: #e9ecf0; }
 .dio .r-head .r-approval, .dio .r-head [data-approval-kind] { align-self: flex-end; }
 .dio h1.dio-title { font-size: 16pt; font-weight: normal; text-align: center; margin: 0; letter-spacing: 0; white-space: pre; }
 .dio h1.dio-title small { font-size: 10pt; color: #b42318; }
-.dio table.approval-box { width: calc(6mm + var(--steps) * 19mm); font-family: var(--ms-font-family); }
-.dio table.approval-box col.vertical { width: 6mm; }
-.dio table.approval-box th { font-size: 9pt; font-weight: normal; background: none; padding: 0.4mm 0.3mm; }
-.dio table.approval-box td { height: 12mm; }
+.dio table.approval-box { width: calc(7mm + var(--steps) * 22mm); font-family: var(--ms-font-family); }
+.dio table.approval-box col.vertical { width: 7mm; }
+.dio table.approval-box th { font-size: 10pt; font-weight: normal; background: none; padding: 0.4mm 0.3mm; }
+.dio table.approval-box td { height: 16mm; }
 .dio h2 { margin: var(--ms-gap, 2.5mm) 0 0.6mm; font-size: var(--ms-font, 11pt); font-weight: normal; }
 .dio-sec { break-inside: avoid; }
 .dio h2 .items-edit { margin-left: 3mm; font-family: initial; vertical-align: middle; }
